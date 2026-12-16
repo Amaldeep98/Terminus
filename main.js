@@ -481,7 +481,7 @@ function buildMenu() {
       I('Split Top / Bottom', 'CmdOrCtrl+Shift+D', () => cmd('split', 'v')),
       I('Unsplit Pane', 'CmdOrCtrl+Shift+U', () => cmd('unsplit')),
       { type: 'separator' },
-      I('Rename Tab', 'CmdOrCtrl+Shift+R', () => cmd('rename-tab')),
+      I('Rename Tab', 'CmdOrCtrl+R', () => cmd('rename-tab')),
       I('Close Tab', 'CmdOrCtrl+W', () => cmd('close-tab')),
     ] },
     { label: 'Edit', submenu: [
