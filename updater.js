@@ -9,7 +9,7 @@ const { app, ipcMain, BrowserWindow } = require('electron');
 const fs = require('fs'), path = require('path'), https = require('https'), crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 
-const REPO = 'Amaldeep98/terminus';
+const REPO = 'Amaldeep98/Terminus';
 const ASSET = 'Terminus-arm64.zip';
 const HOSTS = new Set(['api.github.com', 'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
 const MAX_BYTES = 600 * 1024 * 1024;
