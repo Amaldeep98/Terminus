@@ -30,6 +30,8 @@ jobs:
           cache: npm
       - name: Install (also rebuilds node-pty for Electron)
         run: npm ci
+      - name: Fetch the Electron runtime (official release, checksum-verified by the electron package)
+        run: node node_modules/electron/install.js
       - name: Version = major.minor from package.json + the run number
         run: |
           BASE=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
