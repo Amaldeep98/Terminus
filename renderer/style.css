@@ -393,3 +393,12 @@ body.dragging webview{pointer-events:none}
 .item .mvbtn{display:none;align-items:center;border:0;background:transparent;color:var(--mute);height:20px;padding:0 4px;border-radius:6px;cursor:pointer}
 .item:hover .mvbtn{display:inline-flex}
 .item .mvbtn:hover{background:var(--ov2);color:var(--text)}
+
+/* resume-Claude button inside a terminal */
+.term-host{position:relative}
+.rbar{position:absolute;top:10px;right:18px;z-index:6;display:flex;align-items:stretch;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;box-shadow:0 8px 24px rgba(0,0,0,.45);overflow:hidden;font-size:12px}
+.rbar button{border:0;background:transparent;color:var(--text);padding:6px 10px;cursor:pointer}
+.rbar button:hover{background:var(--bg4)}
+.rbar .rgo{font-weight:600;color:var(--accent,#8b7cff);max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rbar .rgo.warn{color:#e3b341}
+.rbar .rmore,.rbar .rx{border-left:1px solid var(--line2);color:var(--mute);padding:6px 8px}

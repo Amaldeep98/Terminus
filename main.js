@@ -157,7 +157,7 @@ setInterval(() => {
 }, 500);
 
 function sendInfo(rec) {
-  send(rec.owner, 'tab:info', { id: rec.id, proc: rec.proc, cwd: rec.cwd, claude: rec.fg, kube: rec.kube, cName: rec.cName, cId: rec.cId });
+  send(rec.owner, 'tab:info', { id: rec.id, proc: rec.proc, cwd: rec.cwd, claude: rec.fg, kube: rec.kube, cName: rec.cName, cId: rec.cId, cFlags: rec.cFlags });
 }
 
 // ---------------------------------------------------------------- Claude session names
@@ -179,6 +179,13 @@ function transcriptTitle(cwd, id) {
     return title;
   } catch { return ''; }
 }
+// Permission flags Claude was started with, so a resumed session comes back the same way. Only these exact forms are ever kept.
+const flagsFrom = (args) => {
+  const a = String(args || '');
+  if (/(^|\s)--dangerously-skip-permissions(\s|$)/.test(a)) return '--dangerously-skip-permissions';
+  const m = /(^|\s)--permission-mode[ =](acceptEdits|plan|bypassPermissions|default|auto|dontAsk)(\s|$)/.exec(a);
+  return m ? '--permission-mode ' + m[2] : '';
+};
 function refreshClaudeNames() {
   const live = [...ptys.values()].filter((r) => r.fg);
   if (!live.length) { for (const r of ptys.values()) if (r.cId || r.cName) { /* keep last known so it survives Claude exiting */ } return; }
@@ -199,9 +206,13 @@ function refreshClaudeNames() {
       let j; try { j = JSON.parse(fs.readFileSync(path.join(CLAUDE_DIR, 'sessions', f), 'utf8')); } catch { continue; }
       if (!UUID.test(j.sessionId || '')) continue;
       const cur = best.get(rec);
-      if (!cur || (+j.startedAt || 0) > (+cur.startedAt || 0)) best.set(rec, j);
+      if (!cur || (+j.startedAt || 0) > (+cur.startedAt || 0)) best.set(rec, { ...j, _pid: pid });
     }
     for (const [rec, j] of best) {
+      if (rec.cPid !== j._pid) {
+        rec.cPid = j._pid;
+        execFile('/bin/ps', ['-p', String(j._pid), '-o', 'args='], (e, o) => { const f = e ? '' : flagsFrom(o); if (f !== rec.cFlags) { rec.cFlags = f; sendInfo(rec); scheduleSave(); } });
+      }
       const name = String(j.name || '').trim() || transcriptTitle(j.cwd || rec.cwd, j.sessionId);
       if (name !== rec.cName || j.sessionId !== rec.cId) { rec.cName = name.slice(0, 120); rec.cId = j.sessionId; sendInfo(rec); scheduleSave(); }
     }
@@ -390,7 +401,7 @@ function writeState() {
   if (quitting) return;
   const windows = [...savedStates.values()].map((s) => ({
     ...s,
-    groups: s.groups.map((g) => ({ ...g, tabs: g.tabs.map((t) => { const r = ptys.get(t.id); return { ...t, cwd: r?.cwd, claudeId: r?.cId || t.claudeId || '', claudeName: r?.cName || t.claudeName || '' }; }) })),
+    groups: s.groups.map((g) => ({ ...g, tabs: g.tabs.map((t) => { const r = ptys.get(t.id); return { ...t, cwd: r?.cwd, claudeId: r?.cId || t.claudeId || '', claudeName: r?.cName || t.claudeName || '', claudeFlags: r && r.cFlags !== undefined ? r.cFlags : (t.claudeFlags || '') }; }) })),
   }));
   try { fs.writeFileSync(STATE_FILE, JSON.stringify({ windows }, null, 1)); } catch {}
 }
