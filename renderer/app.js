@@ -375,7 +375,7 @@ function touch(id) { const t = tabs.get(id); if (t) { t.la = Date.now(); if (!is
 function focusTerm(id) {
   requestAnimationFrame(() => {
     const t = tabs.get(id);
-    if (!t) return;
+    if (!t || editing) return; // never steal focus from a name being edited
     if (isBrowser(t)) { if (t.url === 'about:blank') t.input.focus(); else try { t.wv.focus(); } catch {} } else t.term.focus();
   });
 }
@@ -511,7 +511,7 @@ function tabSub(t) {
 let dragHold = false, dragPend = false, dragGid = null;
 function endDragHold() { dragHold = false; if (dragPend) { dragPend = false; renderTop(); renderSide(); } }
 function renderTop() {
-  if (dragHold && !dragGid) { dragPend = true; return; }
+  if ((dragHold && !dragGid) || editing) { dragPend = true; return; }
   const el = $('#gtabs');
   el.innerHTML = '';
   S.groups.forEach((g) => {
@@ -526,7 +526,6 @@ function renderTop() {
     const dot = d.querySelector('.gdot'); dot.title = 'Change colour';
     dot.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); colorPop(g, dot); };
     d.onclick = () => { if (Date.now() < (window.__noClickUntil || 0)) return; S.web = null; S.active = g.id; render(); focusTerm(g.focus); save(); };
-    d.ondblclick = () => renameGroup(g, d.querySelector('.gname'));
     d.oncontextmenu = (e) => { e.preventDefault(); groupMenu(g); };
     d.onmousedown = (e) => groupDrag(e, g);
     d.ondragover = (e) => { e.preventDefault(); d.classList.add('dragover'); };
@@ -592,7 +591,7 @@ function displayTabs(g) {
   return ids;
 }
 function renderSide() {
-  if (dragHold) { dragPend = true; return; }
+  if (dragHold || editing) { dragPend = true; return; }
   const g = activeGroup();
   $('#sideTitle').textContent = g ? g.name : 'Terminals';
   const list = $('#list');
@@ -614,7 +613,6 @@ function renderSide() {
     d.innerHTML = `<span class="ico">${icon}</span><div class="txt"><div class="ttl">${esc(tabName(t))}</div><div class="sub">${esc(tabSub(t))}</div>${t.cName && claudeHere(t) ? `<div class="cname" title="Claude session name (set with /rename)">✻ ${esc(t.cName)}</div>` : ''}${kube}</div>` +
       (t.unseen ? '<span class="ndot"></span>' : '') + `<span class="when" data-la="${t.la}">${relWhen(t.la)}</span>` + `<button class="mvbtn" title="Move to another group or window">${SVG.move}</button>` + (isBrowser(t) ? '' : `<button class="kbtn${t.nkeys ? ' has' : ''}" title="Secrets for this terminal (kept in memory only; Claude only gets the name and a temp-file path)">${SVG.key}${t.nkeys ? `<i>${t.nkeys}</i>` : ''}</button>`) + `<button class="x" title="Close">✕</button>`;
     d.onclick = (e) => { if (e.target.closest('.x')) closeTab(id); else if (e.target.closest('.mvbtn')) { e.stopPropagation(); moveMenu(t); } else if (e.target.closest('.kbtn')) { e.stopPropagation(); varsPop(t, e.target.closest('.kbtn')); } else selectTab(id); };
-    d.ondblclick = () => renameTab(t, d.querySelector('.ttl'));
     d.oncontextmenu = (e) => { e.preventDefault(); tabMenu(t); };
     d.ondragstart = (e) => { e.dataTransfer.setData('text/tab', id); e.dataTransfer.effectAllowed = 'move'; dragHold = true; };
     d.ondragover = (e) => { if (e.dataTransfer.types.includes('text/tab')) { e.preventDefault(); d.classList.add('dropbefore'); } };
@@ -730,7 +728,10 @@ new ResizeObserver(() => fitAll()).observe($('#stage'));
 addEventListener('resize', placeWebs);
 
 // ------------------------------------------------------------------ rename
+let editing = null;
 function editText(el, done) {
+  if (editing) return;
+  editing = el;
   const before = el.textContent;
   el.contentEditable = 'true'; el.focus();
   const r = document.createRange(); r.selectNodeContents(el);
@@ -738,6 +739,7 @@ function editText(el, done) {
   let fin = false;
   const end = (ok) => {
     if (fin) return; fin = true;
+    editing = null; dragPend = false;
     el.contentEditable = 'false';
     const v = el.textContent.trim();
     if (ok && v && v !== before) done(v); else el.textContent = before;
@@ -749,6 +751,25 @@ function editText(el, done) {
 function renameGroup(g, el) { editText(el, (v) => { g.name = v; save(); }); }
 function renameTab(t, el) { editText(el, (v) => { t.title = v; t.custom = true; save(); }); }
 
+// Double-click a session or group name to rename it. The browser's own dblclick is not used: the first click redraws the row,
+// so the two clicks land on different elements and no dblclick is ever fired. Two quick clicks on the same row are counted instead.
+function onDouble(container, rowSel, keyOf, findRow, fn) {
+  let last = { key: '', at: 0 };
+  container.addEventListener('click', (e) => {
+    const row = e.target.closest && e.target.closest(rowSel);
+    if (!row || e.target.closest('button')) return;
+    const key = keyOf(row), now = Date.now();
+    if (key && last.key === key && now - last.at < 450) { last = { key: '', at: 0 }; setTimeout(() => { const r = findRow(key); if (r) fn(r); }, 40); } else last = { key, at: now };
+}, true); // capture: runs before anything that might swallow the click
+}
+onDouble($('#list'), '.item', (row) => row.dataset.id, (k) => document.querySelector(`#list .item[data-id="${k}"]`), (row) => {
+  const t = tabs.get(row.dataset.id), el = row.querySelector('.ttl');
+  if (t && el) renameTab(t, el);
+});
+onDouble($('#gtabs'), '.gtab', (row) => String([...document.querySelectorAll('#gtabs .gtab')].indexOf(row)), (k) => document.querySelectorAll('#gtabs .gtab')[+k], (row) => {
+  const g = S.groups[[...document.querySelectorAll('#gtabs .gtab')].indexOf(row)], el = row.querySelector('.gname');
+  if (g && el) renameGroup(g, el);
+});
 // ------------------------------------------------------------------ context menus
 async function groupMenu(g) {
   const idx = S.groups.indexOf(g);
