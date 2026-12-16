@@ -101,7 +101,10 @@ function accessory(a, body) {
 function mascot(state = 'idle', pick = '', id = '') {
   const c = spec(id, pick), hat = HATS[c.hat], body = COLORS[c.color][1], dark = shade(body, 0.78);
   const sleeping = state === 'sleep';
-  const eyes = sleeping
+  const dead = state === 'dead';
+  const X = (x) => fill(x, 6, 1, 1, EYE) + fill(x + 2, 6, 1, 1, EYE) + fill(x + 1, 7, 1, 1, EYE) + fill(x, 8, 1, 1, EYE) + fill(x + 2, 8, 1, 1, EYE); // x x eyes
+  const eyes = dead ? X(4) + X(13)
+    : sleeping
     ? `${fill(5, 8, 2, 1, EYE)}${fill(13, 8, 2, 1, EYE)}`
     : `<g class="eye">${fill(5, 7, 2, 2, EYE)}</g><g class="eye">${fill(13, 7, 2, 2, EYE)}</g>`;
   return `<svg class="mc mc-${state}" viewBox="0 0 40 40" shape-rendering="crispEdges" aria-hidden="true">
@@ -112,7 +115,7 @@ function mascot(state = 'idle', pick = '', id = '') {
       <g class="arm al">${fill(0, 10, 3, 3, body)}</g><g class="arm ar">${fill(17, 10, 3, 3, body)}</g>
       ${fill(3, 10, 14, 3, body)}
       <g class="head">${fill(3, 5, 14, 4, body)}${eyes}</g>
-      ${sleeping && ACCS[c.acc] !== 'shades' ? '' : ''}${accessory(c.acc, body)}
+      ${sleeping && ACCS[c.acc] !== 'shades' ? '' : ''}${dead && ACCS[c.acc] === 'shades' ? '' : accessory(c.acc, body)}
       <g class="hat">${rects(hat.rows, hat.pal)}${hat.extra || ''}</g>
     </g>
     ${state === 'work' ? '<g class="sparks"><rect class="sp a" x="2" y="6" width="2" height="2" fill="#ffe27a"/><rect class="sp b" x="35" y="8" width="2" height="2" fill="#9a8cff"/><rect class="sp c" x="31" y="2" width="2" height="2" fill="#ffb597"/></g>' : ''}

@@ -402,3 +402,9 @@ body.dragging webview{pointer-events:none}
 .rbar .rgo{font-weight:600;color:var(--accent,#8b7cff);max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rbar .rgo.warn{color:#e3b341}
 .rbar .rmore,.rbar .rx{border-left:1px solid var(--line2);color:var(--mute);padding:6px 8px}
+
+/* Claude session ended / killed: x x eyes, slumped, completely still */
+.mc-dead *{animation:none!important}
+.mc-dead .wob{transform:translateY(2px)}
+.mc-dead .hat{transform:translate(1px,2px)}
+.mc-dead .arm{transform:translateY(2px)}

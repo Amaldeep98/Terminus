@@ -603,8 +603,9 @@ function renderSide() {
     const d = document.createElement('div');
     d.dataset.id = id;
     d.title = 'Last active: ' + fmtWhen(t.la);
-    const mc = !isBrowser(t) && settings.features.mascot !== false && (t.claude || claudeHere(t) || t.work === 'working');
-    const mstate = t.work === 'working' ? 'work' : t.unseen && !t.attn ? 'cheer' : t.stopped ? 'sleep' : 'idle';
+    const gone = !t.claude && (t.stopped || (/^[0-9a-f-]{36}$/i.test(t.cId || '') && t.work !== 'working')); // Claude session ended or was killed
+    const mc = !isBrowser(t) && settings.features.mascot !== false && (t.claude || claudeHere(t) || t.work === 'working' || gone);
+    const mstate = t.work === 'working' ? 'work' : t.unseen && !t.attn ? 'cheer' : gone ? 'dead' : 'idle';
     d.className = 'item' + ((g.focus === id && !S.web) || S.web === id ? ' active' : '') + (g.panes.length > 1 && g.panes.includes(id) ? ' insplit' : '') +
       (t.work === 'working' ? ' working' : '') + (mc ? ' mascot' : '') + (t.unseen ? ' unseen' : '') + (t.claude ? ' claude' : '') + (isBrowser(t) ? ' web' : '');
     d.draggable = true;
