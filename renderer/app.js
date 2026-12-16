@@ -1085,6 +1085,8 @@ api.on('cmd', async (name, arg) => {
   const t = focusedTab(), g = activeGroup();
   const term = t && !isBrowser(t) ? t.term : null;
   const field = editField();
+  const ae = document.activeElement;
+  if (ae && ae.tagName === 'WEBVIEW' && (name === 'copy' || name === 'paste')) { try { name === 'copy' ? ae.copy() : ae.paste(); } catch {} return; } // a web page has focus: let it handle the clipboard
   if (field && (name === 'copy' || name === 'paste')) {
     if (name === 'copy') { const sel = String(getSelection()); if (sel) api.send('clip:write', sel); }
     else {
