@@ -1,33 +1,62 @@
 # Terminus
 
-A terminal for macOS (Electron + xterm.js) built for working with many Claude Code and DevOps sessions at once:
-a right-hand session list, user-defined groups, "Claude finished" notifications, per-terminal kube/docker contexts,
-a command palette, a built-in browser layer, port forwarding and more.
+A macOS terminal built for working with many Claude Code and DevOps sessions at once.
 
-## Install
+## Features
 
-Download `Terminus-arm64.zip` from the [latest release](../../releases/latest), unzip it and drag `Terminus.app` to
-`~/Applications`. The app is ad-hoc signed, not notarised, so macOS will ask you to approve it the first time
-(System Settings → Privacy & Security → Open Anyway).
+- **Session list** on the right, sorted by last activity, with user-defined groups across the top
+- **Claude Code awareness**: a notification dot and animated character when Claude finishes, needs you, or sits idle
+- **Per-terminal secrets**: add a key and value to a terminal; copying the key hands Claude a temp-file path instead of the value
+- **Isolated kubectl and Docker contexts** per terminal
+- **Command palette** (`⌘K`) with a library of DevOps commands and fill-in fields
+- **Built-in browser layer** with pinned URLs
+- **Port forwarding** and automatic detection of listening ports
+- **Saved workspaces**, session history and resume on launch
+- **Chrome-style tab dragging** between windows
+- **Themes** and per-feature toggles in Settings
+- **Automatic update check** with an "Update now" prompt
+
+## Requirements
+
+- macOS on Apple silicon
+
+## Installation
+
+1. Download `Terminus-arm64.zip` from the [latest release](https://github.com/Amaldeep98/Terminus/releases/latest).
+2. Unzip it and move `Terminus.app` to `~/Applications` (or `/Applications`).
+3. Open it. The app is ad-hoc signed and not notarised, so macOS asks for approval on first launch:
+   System Settings → Privacy & Security → **Open Anyway**.
+
+## Usage
+
+| Shortcut | Action |
+| --- | --- |
+| `⌘T` | New terminal |
+| `⌘K` | Command palette |
+| `⌘J` | Jump to finished Claude sessions |
+| `⌘,` | Settings |
+
+Right-click a terminal in the session list for rename, move, split, character and other options.
 
 ## Updates
 
-Terminus checks this repository's releases a few times a day and shows an **Update available** card with
-**Update now** / **Later**. Nothing is installed without your click. Updates are downloaded over HTTPS from GitHub only,
-verified against the published SHA-256 and a code-signature check, and the old app is restored if the swap fails.
-Settings → Updates lets you check by hand or turn the check off.
+Terminus checks this repository's releases in the background and shows an **Update available** card with
+**Update now** and **Later**. Updates can also be checked from Settings → Updates, where the automatic check can be turned off.
 
-## Build
+## Development
+
+Requirements: Node.js 22 or newer and the Xcode command line tools.
 
 ```sh
+git clone https://github.com/Amaldeep98/Terminus.git
+cd Terminus
 npm ci
-./build.sh          # builds ~/Applications/Terminus.app
+npm start          # run from source
+./build.sh         # build ~/Applications/Terminus.app
 ```
 
-Every push to `main` is built by GitHub Actions and published as a release (`.github/workflows/release.yml`).
+Every push to `main` is built by GitHub Actions and published as a release.
 
-## Security notes
+## Built with
 
-* Secrets you add to a terminal are kept in memory only and written to a one-off `0600` temp file only when you copy them.
-* Only the repository owner can push; releases are produced by the workflow, not uploaded by hand.
-* Report a vulnerability privately through the repository's Security tab.
+Electron, xterm.js and node-pty, with a plain HTML/CSS/JS renderer.
