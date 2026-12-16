@@ -521,7 +521,7 @@ function renderTop() {
     d.className = 'gtab' + (g.id === S.active ? ' active' : '');
     d.dataset.gid = g.id;
     if (g.id === dragGid) d.classList.add('lifted');
-    d.innerHTML = `<span class="gdot" style="background:${g.color}"></span><span class="gname">${esc(g.name)}</span><span class="cnt">${g.tabs.length}</span>` +
+    d.innerHTML = `<span class="gdot" style="background:${g.color}"></span><span class="gname">${esc(g.name)}</span><span class="cnt">${g.tabs.filter((id) => { const x = tabs.get(id); return !x || !isBrowser(x); }).length}</span>` +
       (un ? `<span class="ndot" title="${un} finished"></span>` : wk ? '<span class="wbar"></span>' : '');
     const dot = d.querySelector('.gdot'); dot.title = 'Change colour';
     dot.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); colorPop(g, dot); };
@@ -1079,9 +1079,21 @@ function updBar() {
 }
 api.on('update:state', (s) => { itz.upd = s; updBar(); window.dispatchEvent(new Event('terminus-upd')); });
 api.invoke('update:state').then((s) => { itz.upd = s; updBar(); });
+// ⌘C / ⌘V belong to whatever text box has focus (a rename, the palette, a settings field), not to the terminal behind it
+const editField = () => { const a = document.activeElement; return a && a !== document.body && !a.classList.contains('xterm-helper-textarea') && (a.isContentEditable || a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') ? a : null; };
 api.on('cmd', async (name, arg) => {
   const t = focusedTab(), g = activeGroup();
   const term = t && !isBrowser(t) ? t.term : null;
+  const field = editField();
+  if (field && (name === 'copy' || name === 'paste')) {
+    if (name === 'copy') { const sel = String(getSelection()); if (sel) api.send('clip:write', sel); }
+    else {
+      let txt = await api.invoke('clip:read');
+      if (field.isContentEditable || field.tagName === 'INPUT') txt = txt.replace(/\s*[\r\n]+\s*/g, ' '); // a name is one line
+      document.execCommand('insertText', false, txt);
+    }
+    return;
+  }
   switch (name) {
     case 'new-tab': newTab(g, { inherit: true }); break;
     case 'new-browser': if (settings.features.browser) openBrowser(''); break;

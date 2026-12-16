@@ -485,6 +485,7 @@ function buildMenu() {
       I('Close Tab', 'CmdOrCtrl+W', () => cmd('close-tab')),
     ] },
     { label: 'Edit', submenu: [
+      { role: 'cut' },
       I('Copy', 'CmdOrCtrl+C', () => cmd('copy')),
       I('Paste', 'CmdOrCtrl+V', () => cmd('paste')),
       { role: 'selectAll' },
