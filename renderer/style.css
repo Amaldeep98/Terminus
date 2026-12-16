@@ -377,3 +377,19 @@ body.dragging webview{pointer-events:none}
 .updcard{display:flex;flex-direction:column;gap:12px}
 .updrow{display:flex;align-items:center;justify-content:space-between;gap:12px}.updrow small{display:block;opacity:.65;margin-top:2px}
 .updbtns{display:flex;gap:8px}.updbtns .btn{border:1px solid var(--line2);background:var(--bg3);color:var(--text);border-radius:7px;padding:6px 12px;cursor:pointer}.updbtns .btn.pri{background:var(--accent,#8b7cff);border-color:transparent;color:#fff}
+
+/* Edited files (Files panel) */
+.edbtn{position:relative;display:inline-flex;align-items:center;gap:3px}
+.edbtn i{font-style:normal;font-size:10px;font-weight:700;color:var(--accent,#8b7cff)}
+.edbtn.has svg{color:var(--accent,#8b7cff)}
+.edbtn.on{background:var(--bg4);color:var(--text)}
+.edrow .fn em{font-style:normal;opacity:.5}
+.edrow .fn{flex:1;min-width:0}
+.edrow .st{flex:none;width:16px;height:16px;border-radius:4px;display:grid;place-items:center;font-size:10px;font-weight:700}
+.st.stM{background:rgba(227,179,65,.18);color:#e3b341}.st.stA,.st.stN{background:rgba(63,185,80,.18);color:#3fb950}.st.stD{background:rgba(248,81,73,.18);color:#f85149}
+.edrow .dl{display:flex;gap:6px;flex:none;font:600 11px ui-monospace,Menlo,monospace}
+.edrow .dl i{font-style:normal}.edrow .dl .a{color:#3fb950}.edrow .dl .d{color:#f85149}.edrow .dl .bn{color:var(--dim)}
+
+.item .mvbtn{display:none;align-items:center;border:0;background:transparent;color:var(--mute);height:20px;padding:0 4px;border-radius:6px;cursor:pointer}
+.item:hover .mvbtn{display:inline-flex}
+.item .mvbtn:hover{background:var(--ov2);color:var(--text)}

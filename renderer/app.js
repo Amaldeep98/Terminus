@@ -172,6 +172,7 @@ function normUrl(s) {
   return 'https://www.google.com/search?q=' + encodeURIComponent(s);
 }
 const SVG = {
+  move: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h9M9 3l2.5 2.5L9 8M13.5 10.5h-9M7 8l-2.5 2.5L7 13"/></svg>',
   key: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.2" cy="10.8" r="2.7"/><path d="M7.2 8.8 13.5 2.5M11 5l2 2M9.2 6.8l1.5 1.5"/></svg>',
   pin: '<svg viewBox="0 0 16 16"><path d="M9.5 2.5l4 4-2 .5-2.5 2.5.5 3-1 1-2.5-2.5L3 13.5 2.5 13l3-2.5L3 8l1-1 3 .5L9.5 5z"/></svg>',
   ext: '<svg viewBox="0 0 16 16"><path d="M9 3h4v4M13 3L7.5 8.5M12 9v3.5a.5.5 0 01-.5.5h-8a.5.5 0 01-.5-.5v-8a.5.5 0 01.5-.5H7"/></svg>',
@@ -295,6 +296,7 @@ const focusedCwd = () => {
   return any ? any.cwd : home;
 };
 itz.focusedCwd = focusedCwd;
+itz.focusedId = () => focusedTab()?.id || '';
 
 function removeTab(id, { kill = true } = {}) {
   const tab = tabs.get(id);
@@ -575,8 +577,8 @@ function renderSide() {
     const icon = mc ? window.mascot(mstate, t.hat, id) : t.work === 'working' ? '<span class="spin"></span>' : isBrowser(t) ? (t.pinned ? SVG.pin : SVG.globe) : t.claude ? SVG.claude : SVG.term;
     const kube = !isBrowser(t) && t.kube ? `<div class="kube${/prod|prd|live/i.test(t.kube) ? ' prod' : ''}" title="kubectl context for this terminal only">⎈ ${esc(t.kube)}</div>` : '';
     d.innerHTML = `<span class="ico">${icon}</span><div class="txt"><div class="ttl">${esc(tabName(t))}</div><div class="sub">${esc(tabSub(t))}</div>${t.cName && claudeHere(t) ? `<div class="cname" title="Claude session name (set with /rename)">✻ ${esc(t.cName)}</div>` : ''}${kube}</div>` +
-      (t.unseen ? '<span class="ndot"></span>' : '') + `<span class="when" data-la="${t.la}">${relWhen(t.la)}</span>` + (isBrowser(t) ? '' : `<button class="kbtn${t.nkeys ? ' has' : ''}" title="Secrets for this terminal (kept in memory only; Claude only gets the name and a temp-file path)">${SVG.key}${t.nkeys ? `<i>${t.nkeys}</i>` : ''}</button>`) + `<button class="x" title="Close">✕</button>`;
-    d.onclick = (e) => { if (e.target.closest('.x')) closeTab(id); else if (e.target.closest('.kbtn')) { e.stopPropagation(); varsPop(t, e.target.closest('.kbtn')); } else selectTab(id); };
+      (t.unseen ? '<span class="ndot"></span>' : '') + `<span class="when" data-la="${t.la}">${relWhen(t.la)}</span>` + `<button class="mvbtn" title="Move to another group or window">${SVG.move}</button>` + (isBrowser(t) ? '' : `<button class="kbtn${t.nkeys ? ' has' : ''}" title="Secrets for this terminal (kept in memory only; Claude only gets the name and a temp-file path)">${SVG.key}${t.nkeys ? `<i>${t.nkeys}</i>` : ''}</button>`) + `<button class="x" title="Close">✕</button>`;
+    d.onclick = (e) => { if (e.target.closest('.x')) closeTab(id); else if (e.target.closest('.mvbtn')) { e.stopPropagation(); moveMenu(t); } else if (e.target.closest('.kbtn')) { e.stopPropagation(); varsPop(t, e.target.closest('.kbtn')); } else selectTab(id); };
     d.ondblclick = () => renameTab(t, d.querySelector('.ttl'));
     d.oncontextmenu = (e) => { e.preventDefault(); tabMenu(t); };
     d.ondragstart = (e) => { e.dataTransfer.setData('text/tab', id); e.dataTransfer.effectAllowed = 'move'; dragHold = true; };
@@ -797,6 +799,22 @@ async function varsPop(t, btn) {
     if (r2.error) { const n = pop.querySelector('.vnote'); n.textContent = r2.error; n.classList.add('err'); return; }
     sync(r2.keys, { msg: `${key} saved. Click its name to copy it for the chat.` });
   };
+}
+// click the arrows on a row: pick the group (or window) to send this terminal to
+async function moveMenu(t) {
+  const g = groupOf(t.id), wins = await api.invoke('win:list');
+  const r = await api.invoke('ctx', [
+    { label: 'Move to group', enabled: false },
+    ...S.groups.map((x) => ({ label: (x === g ? '✓  ' : '      ') + x.name, id: 'g:' + x.id, enabled: x !== g })),
+    { label: '＋  New group…', id: 'g:new' },
+    ...(wins.length ? [{ type: 'separator' }, { label: 'Move to window', enabled: false }] : []),
+    { label: '      New window', id: 'w:new' },
+    ...wins.map((w) => ({ label: '      ' + w.title, id: 'w:' + w.id })),
+  ]);
+  if (!r) return;
+  if (r === 'g:new') { const ng = newGroup('New group'); moveToGroup(t.id, ng.id); }
+  else if (r.startsWith('g:')) moveToGroup(t.id, r.slice(2));
+  else if (r.startsWith('w:')) sendTabs([t.id], r.slice(2) === 'new' ? 'new' : +r.slice(2), { name: g.name, color: g.color });
 }
 async function tabMenu(t) {
   const g = groupOf(t.id);

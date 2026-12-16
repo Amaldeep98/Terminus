@@ -7,6 +7,7 @@ A macOS terminal built for working with many Claude Code and DevOps sessions at 
 - **Session list** on the right, sorted by last activity, with user-defined groups across the top
 - **Claude Code awareness**: a notification dot and animated character when Claude finishes, needs you, or sits idle
 - **Per-terminal secrets**: add a key and value to a terminal; copying the key hands Claude a temp-file path instead of the value
+- **Edited files per terminal**: see what a terminal changed in its git repo and hold `Space` on a file for a GitHub-style diff
 - **Isolated kubectl and Docker contexts** per terminal
 - **Command palette** (`⌘K`) with a library of DevOps commands and fill-in fields
 - **Built-in browser layer** with pinned URLs

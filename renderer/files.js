@@ -2,7 +2,7 @@
 // (like Quick Look); keep holding and hover other files to flick through them.
 (() => {
 const itz = window.itz, api = itz.api, esc = itz.esc;
-let dir = '', follow = true, entries = [], parent = '', hot = null, peeking = false, hover = false, loadId = 0;
+let view = 'all', edited = null, editedMap = new Map(), edTab = '', dir = '', follow = true, entries = [], parent = '', hot = null, peeking = false, hover = false, loadId = 0;
 const $ = (s) => document.querySelector(s);
 const ICON = {
   dir: '<svg viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 013.5 3h2.8l1.4 1.5h4.8A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5z"/></svg>',
@@ -21,6 +21,7 @@ async function load(p) {
   draw(r.error);
 }
 function draw(err) {
+  if (view === 'edited') return drawEdited();
   $('#filesPath').textContent = dir.replace(itz.home, '~') || '/';
   $('#filesPath').title = dir;
   $('#filesFollow').classList.toggle('on', follow);
@@ -60,7 +61,66 @@ function draw(err) {
 }
 const q = (p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : "'" + p.replace(/'/g, "'\\''") + "'");
 function mark() { document.querySelectorAll('#files .frow').forEach((r) => r.classList.toggle('hot', r.dataset.path === hot)); }
-function peek() { if (hot) api.invoke('preview:show', hot); }
+function peek() {
+  if (!hot) return;
+  if (view === 'edited') { const m = editedMap.get(hot); if (m) api.invoke('preview:show', { tab: m.tab, root: m.root, rel: m.rel }); return; }
+  api.invoke('preview:show', hot);
+}
+
+// ---- Edited view: files this terminal changed in its git repo (Space shows the diff)
+const split = (rel) => { const i = rel.lastIndexOf('/'); return i < 0 ? ['', rel] : [rel.slice(0, i + 1), rel.slice(i + 1)]; };
+async function refreshEdited() {
+  const id = itz.focusedId(), cwd = itz.focusedCwd();
+  if (!id || !cwd) return;
+  let r; try { r = await api.invoke('changes:list', { tab: id, cwd }); } catch { return; }
+  if (id !== itz.focusedId()) return;
+  edited = r; edTab = id;
+  $('#editedN').textContent = r.repo && r.items.length ? r.items.length : '';
+  $('#filesEdited').classList.toggle('has', !!(r.repo && r.items.length));
+  if (view === 'edited') drawEdited();
+}
+function drawEdited() {
+  const box = $('#files'), r = edited;
+  $('#filesPath').textContent = r && r.repo ? 'Edited in this terminal · ' + r.name : 'Edited in this terminal';
+  $('#filesPath').title = r && r.repo ? r.root : '';
+  $('#filesEdited').classList.toggle('on', true);
+  $('#filesHint').innerHTML = 'Hover a file and hold <kbd>Space</kbd> to see what changed';
+  box.innerHTML = ''; editedMap = new Map();
+  if (!r) { box.innerHTML = '<div class="hint">Loading…</div>'; return; }
+  if (!r.repo) { box.innerHTML = '<div class="hint">This terminal is not in a git repository. Edited files are tracked inside git repos.</div>'; return; }
+  if (!r.items.length) { box.innerHTML = '<div class="hint">Nothing edited in this terminal yet.</div>'; return; }
+  r.items.forEach((it) => {
+    const [d, n] = split(it.rel), row = document.createElement('div');
+    row.className = 'frow edrow'; row.dataset.path = it.path;
+    editedMap.set(it.path, { tab: edTab, root: r.root, rel: it.rel });
+    const kind = it.st === 'D' ? 'D' : it.new ? 'N' : it.st === 'A' ? 'A' : 'M';
+    row.innerHTML = `<span class="st st${kind}" title="${{ D: 'Deleted', N: 'New file', A: 'Added', M: 'Modified' }[kind]}">${kind}</span><span class="fn"><em>${esc(d)}</em>${esc(n)}</span>` +
+      `<span class="dl">${it.bin ? '<i class="bn">bin</i>' : `${it.add ? `<i class="a">+${it.add}</i>` : ''}${it.del ? `<i class="d">−${it.del}</i>` : ''}`}</span>`;
+    row.title = it.rel;
+    row.onmouseenter = () => { hover = true; hot = it.path; mark(); if (peeking) peek(); };
+    row.onmouseleave = () => { if (hot === it.path && !peeking) hot = null; };
+    row.ondblclick = () => { if (it.st !== 'D') api.send('fs:open', it.path); };
+    row.oncontextmenu = async (e) => {
+      e.preventDefault();
+      const c = await api.invoke('ctx', [{ label: 'Show Diff (hold Space)', id: 'peek' }, { label: 'Open', id: 'open', enabled: it.st !== 'D' }, { type: 'separator' },
+        { label: 'Insert Path in Terminal', id: 'ins' }, { label: 'Copy Path', id: 'copy' }, { label: 'Reveal in Finder', id: 'reveal', enabled: it.st !== 'D' }]);
+      if (c === 'peek') { hot = it.path; peek(); setTimeout(() => api.send('preview:hide'), 3500); }
+      else if (c === 'open') api.send('fs:open', it.path);
+      else if (c === 'ins') itz.insert(q(it.path) + ' ', false);
+      else if (c === 'copy') itz.copy(it.path);
+      else if (c === 'reveal') api.send('fs:reveal', it.path);
+    };
+    box.appendChild(row);
+  });
+  if (r.more) box.insertAdjacentHTML('beforeend', `<div class="hint">…and ${r.more} more</div>`);
+  mark();
+}
+$('#filesEdited').onclick = () => {
+  view = view === 'edited' ? 'all' : 'edited';
+  $('#filesEdited').classList.toggle('on', view === 'edited');
+  if (view === 'edited') { drawEdited(); refreshEdited(); }
+  else { $('#filesHint').innerHTML = 'Hover a file and hold <kbd>Space</kbd> to preview'; load(dir || itz.focusedCwd()); }
+};
 
 // --- hold Space to peek (captured before the terminal sees the key)
 function stop() { if (peeking) { peeking = false; api.send('preview:hide'); } }
@@ -89,5 +149,10 @@ $('#filesHidden').onclick = () => { itz.setSettings({ showHidden: !itz.settings.
 itz.on('cwd', (c) => { if (follow && itz.settings.features.files && c && c !== dir) load(c); });
 itz.on('ready', () => { if (itz.settings.features.files) load(itz.focusedCwd()); });
 itz.on('settings', () => { if (itz.settings.features.files && !dir) load(itz.focusedCwd()); });
-setInterval(() => { if (itz.settings.features.files && dir && document.hasFocus() && !peeking) load(dir); }, 4000);
+setInterval(() => { if (itz.settings.features.files && dir && document.hasFocus() && !peeking && view === 'all') load(dir); }, 4000);
+setInterval(() => { if (itz.settings.features.files && document.hasFocus() && !peeking) refreshEdited(); }, 4000);
+itz.on('cwd', () => { if (itz.settings.features.files) setTimeout(refreshEdited, 600); });
+itz.on('ready', () => setTimeout(refreshEdited, 1500));
+let lastFocused = '';
+setInterval(() => { const id = itz.focusedId(); if (id && id !== lastFocused) { lastFocused = id; edited = null; refreshEdited(); } }, 700);
 })();

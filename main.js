@@ -47,7 +47,8 @@ const pending = new Map(); // winId -> {restore?, adopt?}
 const savedStates = new Map(); // winId -> renderer layout
 const badges = new Map();
 let quitting = false;
-const features = require('./features')({ ipcMain, BrowserWindow, shell, app, wins, ready, DATA, HOME, ptyPids: () => [...ptys.values()].map((r) => [r.p.pid, r.id]) });
+const changes = require('./changes')({ ipcMain });
+const features = require('./features')({ changes, ipcMain, BrowserWindow, shell, app, wins, ready, DATA, HOME, ptyPids: () => [...ptys.values()].map((r) => [r.p.pid, r.id]) });
 
 function send(winId, ch, ...args) {
   const w = wins.get(winId);
@@ -98,7 +99,7 @@ function createPty({ id, cols, rows, cwd, owner, kubeCtx, vid }) {
   p.onExit(() => {
     features.cleanup(rec);
     if (!ptys.has(id)) return;
-    ptys.delete(id);
+    ptys.delete(id); changes.forget(id);
     send(rec.owner, 'pty:exit', id);
   });
   return rec;
@@ -239,7 +240,7 @@ setInterval(() => {
     execFile('/usr/sbin/lsof', ['-a', '-d', 'cwd', '-Fn', '-p', String(rec.p.pid)], (err, out) => {
       if (err || !out) return;
       const line = out.split('\n').find((l) => l.startsWith('n'));
-      if (line && line.slice(1) !== rec.cwd) { rec.cwd = line.slice(1); sendInfo(rec); scheduleSave(); }
+      if (line && line.slice(1) !== rec.cwd) { rec.cwd = line.slice(1); changes.note(rec.id, rec.cwd); sendInfo(rec); scheduleSave(); }
     });
   }
 }, 3000);
@@ -307,6 +308,7 @@ ipcMain.handle('init', (e) => {
 ipcMain.handle('pty:create', (e, o) => {
   const w = winFromEvent(e);
   const rec = createPty({ ...o, owner: w.id });
+  changes.note(rec.id, rec.cwd);
   return rec.p.pid;
 });
 ipcMain.on('pty:write', (e, id, d) => {
@@ -318,7 +320,7 @@ ipcMain.on('pty:write', (e, id, d) => {
   if (r.fg && d === '\r') { r.armed = Date.now(); r.armedBytes = 0; }
 });
 ipcMain.on('pty:resize', (e, id, c, r) => { try { ptys.get(id)?.p.resize(Math.max(2, c), Math.max(1, r)); } catch {} });
-ipcMain.on('pty:kill', (e, id) => { const r = ptys.get(id); if (r) { ptys.delete(id); features.cleanup(r); try { r.p.kill(); } catch {} } });
+ipcMain.on('pty:kill', (e, id) => { const r = ptys.get(id); if (r) { ptys.delete(id); changes.forget(id); features.cleanup(r); try { r.p.kill(); } catch {} } });
 ipcMain.on('open-url', (e, url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); });
 ipcMain.on('clip:write', (e, t) => clipboard.writeText(t));
 ipcMain.handle('clip:read', () => clipboard.readText());

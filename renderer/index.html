@@ -37,12 +37,13 @@
       <div class="vsplit" data-for="secTabs" title="Drag to resize"></div>
       <section class="sec" id="secFiles">
         <div class="side-head"><button class="chev" title="Collapse"><svg viewBox="0 0 16 16"><path d="M5 6l3 3 3-3"/></svg></button><span>Files</span><span class="grow"></span>
+          <button class="ibtn sm edbtn" id="filesEdited" title="Files edited in this terminal (hold Space on one to see the diff)"><svg viewBox="0 0 16 16"><path d="M3 13l.6-2.8L11 2.8a1.4 1.4 0 012 2L5.8 12.4zM9.8 4l2.2 2.2"/></svg><i id="editedN"></i></button>
           <button class="ibtn sm" id="filesFollow" title="Follow the terminal's folder"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 2v2.5M8 11.5V14M2 8h2.5M11.5 8H14"/></svg></button>
           <button class="ibtn sm" id="filesHidden" title="Show hidden files"><svg viewBox="0 0 16 16"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.8"/></svg></button></div>
         <div class="body">
           <div id="filesPath" class="path"></div>
           <div id="files"></div>
-          <div class="hint">Hover a file and hold <kbd>Space</kbd> to preview</div>
+          <div class="hint" id="filesHint">Hover a file and hold <kbd>Space</kbd> to preview</div>
         </div>
       </section>
       <div class="vsplit" data-for="secPorts" data-dir="up" title="Drag to resize"></div>

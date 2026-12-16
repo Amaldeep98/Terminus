@@ -8,7 +8,7 @@ const { pathToFileURL } = require('url');
 
 const { execFile } = require('child_process');
 
-module.exports = function setup({ ipcMain, BrowserWindow, shell, app, wins, ready, DATA, HOME, ptyPids }) {
+module.exports = function setup({ changes, ipcMain, BrowserWindow, shell, app, wins, ready, DATA, HOME, ptyPids }) {
   const EXTRA_PATH = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
   const envPath = () => EXTRA_PATH + ':' + (process.env.PATH || '');
   const broadcast = (ch, ...a) => { for (const [id, w] of wins) if (ready.has(id) && !w.isDestroyed()) w.webContents.send(ch, ...a); };
@@ -238,6 +238,7 @@ module.exports = function setup({ ipcMain, BrowserWindow, shell, app, wins, read
   let pw = null, pwReady = false, pwPath = null, wantShow = false, parentWin = null;
 
   async function readPreview(p) {
+    if (p && typeof p === 'object') return changes.preview(p); // a diff request from the Edited list
     try {
       const st = await fs.promises.stat(p);
       const meta = { name: path.basename(p) || p, path: p, size: st.size, mtime: st.mtimeMs };
@@ -282,7 +283,7 @@ module.exports = function setup({ ipcMain, BrowserWindow, shell, app, wins, read
   }
   ipcMain.handle('preview:show', (e, p) => {
     parentWin = BrowserWindow.fromWebContents(e.sender);
-    pwPath = String(p); wantShow = true;
+    pwPath = p && typeof p === 'object' ? { tab: String(p.tab), root: String(p.root), rel: String(p.rel) } : String(p); wantShow = true;
     if (!pw || pw.isDestroyed()) {
       pwReady = false;
       pw = new BrowserWindow({
