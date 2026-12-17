@@ -230,17 +230,7 @@ Refs are only valid for the latest snapshot: after the page changes, run snapsho
     try { for (const f of fs.readdirSync(SHOTS)) if (/^shot-\d+\.png$/.test(f) && Date.now() - fs.statSync(path.join(SHOTS, f)).mtimeMs > 86400000) fs.rmSync(path.join(SHOTS, f), { force: true }); } catch {}
     // command line tool, run with the app's own runtime
     const cli = path.join(DATA, 'webcli.js');
-    fs.writeFileSync(cli, `const net = require('net'), fs = require('fs');
-const dir = ${JSON.stringify(DATA)};
-const argv = process.argv.slice(2);
-if (!argv.length || argv[0] === '-h' || argv[0] === '--help') argv[0] = 'help';
-let token = ''; try { token = fs.readFileSync(dir + '/web.token', 'utf8').trim(); } catch {}
-const s = net.connect(dir + '/web.sock');
-let buf = '';
-s.on('connect', () => s.write(JSON.stringify({ token, cmd: argv[0], args: argv.slice(1) }) + '\\n'));
-s.on('data', (d) => { buf += d; const i = buf.indexOf('\\n'); if (i < 0) return; const r = JSON.parse(buf.slice(0, i)); if (r.ok) { console.log(r.out); process.exit(0); } console.error('error: ' + r.error); process.exit(1); });
-s.on('error', () => { console.error('error: Terminus is not running, or this terminal is not inside it.'); process.exit(1); });
-`, { mode: 0o600 });
+    fs.copyFileSync(path.join(__dirname, 'webcli.js'), cli); fs.chmodSync(cli, 0o600);
     fs.writeFileSync(path.join(BIN, 'terminus-browser'), `#!/bin/sh\nexec env ELECTRON_RUN_AS_NODE=1 ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"\n`, { mode: 0o755 });
 
     try { fs.rmSync(SOCK, { force: true }); } catch {}

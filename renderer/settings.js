@@ -234,7 +234,18 @@ function browserProfiles() {
   const root = el(`<div><h3>Browser profiles</h3><p class="muted">The built-in browser has its own storage, separate from Chrome. Each profile keeps its own logins and cookies. Switch from the profile button in a browser tab’s toolbar.</p>
     <div class="form"><input id="bpname" maxlength="24" placeholder="Profile name (e.g. Work)"><button class="btn" id="bpadd">Add</button></div><div class="clist"></div>
     <h3>Agent control</h3><label class="frow2"><span><b>Let coding agents use the browser</b><small>Claude, Cursor Agent and others can run <code>terminus-browser help</code> in any Terminus terminal, then open pages and click, type and scroll in a browser tab. You see a pointer and a banner on that tab, and can press Stop at any time. Agents only touch tabs they open themselves or tabs you share with the robot button.</small></span><span class="switch"><input type="checkbox" id="agb"><i></i></span></label>
-    <div class="form"><button class="btn" id="agcopy">Copy a one-line instruction for an agent</button></div></div>`);
+    <div class="form"><button class="btn" id="agcopy">Copy a one-line instruction for an agent</button></div>
+    <p class="muted">Install the browser tools into an agent so it finds them on its own. This adds one entry, <code>terminus-browser</code>, to that agent’s settings.</p><div class="clist" id="aglist"></div></div>`);
+  const drawAg = async () => {
+    const l = root.querySelector('#aglist'); l.innerHTML = '';
+    for (const a of await itz.invoke('integ:status')) {
+      const r = el(`<div class="crow"><div><b>${esc(a.label)}</b><div class="mono">${a.installed ? 'installed' : a.present ? 'found on this Mac, not installed' : 'not found on this Mac'}</div></div><span><button class="btn ghost sm"></button></span></div>`);
+      const b = r.querySelector('button'); b.textContent = a.installed ? 'Remove' : 'Install'; b.disabled = !a.installed && !a.present;
+      b.onclick = async () => { b.disabled = true; b.textContent = '…'; const res = await itz.invoke(a.installed ? 'integ:remove' : 'integ:install', a.kind); if (!res.ok) itz.toast(res.error || 'Failed'); drawAg(); };
+      l.appendChild(r);
+    }
+  };
+  drawAg();
   root.querySelector('#agb').checked = itz.settings.agentBrowser !== false;
   root.querySelector('#agb').onchange = (e) => itz.setSettings({ agentBrowser: e.target.checked });
   root.querySelector('#agcopy').onclick = () => { itz.copy ? itz.copy(TXT) : navigator.clipboard.writeText(TXT); };

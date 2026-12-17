@@ -107,6 +107,7 @@ itz.toast = (msg) => {
   t.textContent = msg; t.classList.add('show');
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200);
 };
+itz.invoke = (c, ...a) => api.invoke(c, ...a);
 itz.copy = (text) => { api.send('clip:write', text); itz.toast('Copied ' + text); };
 
 // ------------------------------------------------------------------ groups
@@ -237,6 +238,13 @@ const SVG = {
 
 const PROF_RE = /^[A-Za-z0-9 _-]{1,24}$/;
 const profPart = (p) => (p && PROF_RE.test(p) ? 'persist:itermsz-web-' + p.toLowerCase().replace(/[^a-z0-9]+/g, '-') : 'persist:itermsz-web');
+// when an agent starts in a terminal that doesn't have the browser tools yet, ask once whether to install them
+const offered = new Set();
+function offerIntegration(kind) {
+  if (offered.has(kind) || settings.agentBrowser === false || (settings.integDeclined || []).includes(kind)) return;
+  offered.add(kind);
+  setTimeout(() => api.invoke('integ:offer', kind), 4000);
+}
 // a tab a coding agent is allowed to drive (the `terminus-browser` command): marked clearly, and the user can take it back at any time
 function setAgent(tab, on) {
   tab.agent = !!on;
@@ -1082,6 +1090,7 @@ let seenClaude = false;
 api.on('tab:info', ({ id, proc, cwd, claude, kube, cName, cId, cFlags, agent, agentBin }) => {
   const t = tabs.get(id);
   if (!t || isBrowser(t)) return;
+  if (claude || agent) offerIntegration(agent || 'claude');
   if (claude && !seenClaude) { seenClaude = true; itz.emit('claude-seen'); }
   if (cId && /^[0-9a-f-]{36}$/i.test(cId)) { t.cId = cId; t.cName = cName || ''; if (cFlags !== undefined) t.cFlags = validFlags(cFlags); } // keep the last known session after Claude exits
   if (claude) { t.stopped = false; t.cCwd = cwd; if (goodTitle(t.osc)) t.lastOsc = t.osc; }

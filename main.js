@@ -50,6 +50,7 @@ let quitting = false;
 const changes = require('./changes')({ ipcMain });
 const features = require('./features')({ changes, ipcMain, BrowserWindow, shell, app, wins, ready, DATA, HOME, ptyPids: () => [...ptys.values()].map((r) => [r.p.pid, r.id]) });
 const webctl = require('./webcontrol')({ ipcMain, BrowserWindow, webContents: require('electron').webContents, DATA, BIN, getSettings: () => features.getSettings() });
+require('./integrations')({ ipcMain, BrowserWindow, dialog, BIN, HOME, getSettings: () => features.getSettings(), patchSettings: (p) => features.patchSettings(p) });
 
 function send(winId, ch, ...args) {
   const w = wins.get(winId);
