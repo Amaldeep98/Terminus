@@ -50,8 +50,9 @@ let quitting = false;
 const changes = require('./changes')({ ipcMain });
 const features = require('./features')({ changes, ipcMain, BrowserWindow, shell, app, wins, ready, DATA, HOME, ptyPids: () => [...ptys.values()].map((r) => [r.p.pid, r.id]) });
 const webctl = require('./webcontrol')({ ipcMain, BrowserWindow, webContents: require('electron').webContents, DATA, BIN, getSettings: () => features.getSettings() });
+const APP_ICON = nativeImage.createFromPath(path.join(__dirname, 'icon.png')); // dialogs show our icon, not whatever the system has cached
 const logins = require('./logins')({ ipcMain, pty, BIN, HOME, getSettings: () => features.getSettings() });
-require('./integrations')({ ipcMain, BrowserWindow, dialog, BIN, HOME, getSettings: () => features.getSettings(), patchSettings: (p) => features.patchSettings(p) });
+require('./integrations')({ APP_ICON, ipcMain, BrowserWindow, dialog, BIN, HOME, getSettings: () => features.getSettings(), patchSettings: (p) => features.patchSettings(p) });
 
 function send(winId, ch, ...args) {
   const w = wins.get(winId);
@@ -544,7 +545,7 @@ app.whenReady().then(async () => {
     const tabsN = list.reduce((n, w) => n + w.groups.reduce((m, g) => m + g.tabs.length, 0), 0);
     const forced = process.env.TERMINUS_DATA && process.env.TERMINUS_DIALOG; // test-only: answer "<button>,<checkbox>" without a real dialog
     const r = forced ? { response: +forced.split(',')[0], checkboxChecked: forced.split(',')[1] === '1' } : await dialog.showMessageBox({
-      type: 'question', buttons: ['Resume', 'Start Fresh'], defaultId: 0, cancelId: 1,
+      icon: APP_ICON, type: 'question', buttons: ['Resume', 'Start Fresh'], defaultId: 0, cancelId: 1,
       message: 'Resume your previous session?',
       detail: `${list.length} window${list.length > 1 ? 's' : ''} · ${tabsN} tab${tabsN > 1 ? 's' : ''}, with their groups and folders.\n\nIf you start fresh, the old session is kept under Settings → Sessions → Previous sessions, so you can open it later.`,
       checkboxLabel: 'Always resume without asking', checkboxChecked: false,

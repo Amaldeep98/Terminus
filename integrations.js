@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 
-module.exports = ({ ipcMain, BrowserWindow, dialog, BIN, HOME, getSettings, patchSettings }) => {
+module.exports = ({ APP_ICON, ipcMain, BrowserWindow, dialog, BIN, HOME, getSettings, patchSettings }) => {
   const NAME = 'terminus-browser';
   const CMD = path.join(BIN, 'terminus-browser');
   const has = (p) => { try { return fs.existsSync(p); } catch { return false; } };
@@ -48,7 +48,7 @@ module.exports = ({ ipcMain, BrowserWindow, dialog, BIN, HOME, getSettings, patc
     if (!a || !a.present() || installed(kind) || s.agentBrowser === false || (s.integDeclined || []).includes(kind)) return { shown: false };
     const win = BrowserWindow.fromWebContents(e.sender);
     const r = await dialog.showMessageBox(win, {
-      type: 'question', buttons: ['Install', 'Not now'], defaultId: 0, cancelId: 1, message: `Let ${a.label} use the Terminus browser?`,
+      icon: APP_ICON, type: 'question', buttons: ['Install', 'Not now'], defaultId: 0, cancelId: 1, message: `Let ${a.label} use the Terminus browser?`,
       detail: `This adds a small tool server called "terminus-browser" to ${a.label}'s settings, so it can open pages and click, type and scroll in a Terminus browser tab while you watch. You can remove it any time in Settings → Browser profiles.`,
       checkboxLabel: `Don't ask again for ${a.label}`,
     });

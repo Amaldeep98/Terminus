@@ -10,10 +10,14 @@ cp main.js preload.js features.js sessions.js vault.js updater.js changes.js web
 cp -R node_modules/node-pty "$APP/node_modules/node-pty"
 for p in xterm addon-fit addon-web-links; do cp -R node_modules/@xterm/$p "$APP/node_modules/@xterm/$p"; done
 rm -rf "$APP/node_modules/node-pty/build/node_gyp_bins" "$APP/node_modules/node-pty/deps" "$APP/node_modules/node-pty/src" "$APP/node_modules/node-pty/build/Release/obj.target"
-cp assets/terminus.icns "$OUT/Contents/Resources/electron.icns"   # app icon (the plist already points at electron.icns)
+# app icon: macOS 26 uses the full-bleed icon in Assets.car and shapes it itself; macOS 15 and earlier use the rounded icns
+cp assets/terminus-classic.icns "$OUT/Contents/Resources/electron.icns"
+cp assets/Assets.car "$OUT/Contents/Resources/Assets.car"
+cp assets/icon-classic.png "$APP/icon.png"
 P="$OUT/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleName Terminus" -c "Set :CFBundleDisplayName Terminus" -c "Set :CFBundleIdentifier dev.terminus.app" "$P" 2>/dev/null || \
 /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Terminus" "$P"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIconName Terminus" "$P" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string Terminus" "$P"
 codesign --force --deep --sign - "$OUT" >/dev/null 2>&1 || true
 xattr -cr "$OUT" 2>/dev/null || true
 echo "built $OUT"
