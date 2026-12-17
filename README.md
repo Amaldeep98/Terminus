@@ -1,31 +1,148 @@
-# Terminus
+<p align="center">
+  <img src="assets/icon-classic.png" width="112" alt="Terminus icon">
+</p>
 
-A macOS terminal built for working with many Claude Code and DevOps sessions at once.
+<h1 align="center">Terminus</h1>
+
+<p align="center">
+  A macOS terminal for people who run many AI coding agents and DevOps sessions at the same time.<br>
+  See at a glance which session is working, finished or waiting for you, and let your agents use a browser you can watch.
+</p>
+
+<p align="center">
+  <img src="docs/images/overview.png" alt="Terminus main window: sessions on the right, each with its own animated character" width="900">
+</p>
+
+---
+
+## Contents
+
+- [Why Terminus](#why-terminus)
+- [Features](#features)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Security and privacy](#security-and-privacy)
+- [Updates](#updates)
+- [Development](#development)
+
+## Why Terminus
+
+Running five coding agents in five tabs means constantly checking which one is done, which one is stuck and which one
+died when you restarted the app. Terminus keeps every session in one list, tells you what each one is doing, brings
+sessions back after a restart, and gives your agents tools that normal terminals do not have.
 
 ## Features
 
-- **Session list** on the right, sorted by last activity, with user-defined groups across the top
-- **Claude Code awareness**: a notification dot and animated character when Claude finishes, needs you, or sits idle
-- **Per-terminal secrets**: add a key and value to a terminal; copying the key hands Claude a temp-file path instead of the value
-- **Edited files per terminal**: see what a terminal changed in its git repo and hold `Space` on a file for a GitHub-style diff
-- **Isolated kubectl and Docker contexts** per terminal
-- **Command palette** (`⌘K`) with a library of DevOps commands and fill-in fields
-- **Built-in browser layer** with pinned URLs and switchable profiles (separate logins and cookies)
-- **Browser control for coding agents**: run `terminus-browser help` in a Terminus terminal; Claude, Cursor Agent and others can open pages and click, type and scroll in a browser tab while you watch a pointer and a banner (Stop at any time). Terminus can add the browser tools to Claude Code, Cursor Agent and Antigravity for you, and asks the first time one of them runs
-- **Login button**: save your sign-in commands (AWS SSO, Pinniped, ...) with nicknames and run them from a dropdown in the top bar, in the background
-- **Resume button** for Claude, Cursor Agent and Antigravity sessions, with a setting for the permission mode
-- **Per-agent characters** for Claude, Antigravity and Cursor Agent
-- **Port forwarding** and automatic detection of listening ports
-- **Saved workspaces**, session history and resume on launch
-- **Chrome-style tab dragging** between windows
-- **Themes** and per-feature toggles in Settings
-- **Automatic update check** with an "Update now" prompt
+### Know what every session is doing
 
-## Requirements
+**Session list and groups**
+Every terminal appears in a list on the right, sorted by last activity, with groups you define across the top. Drag a
+session between groups or between windows, rename it with `⌘R` or a double-click, and split the view side by side or stacked.
+*Benefit: dozens of terminals stay organised, and the one you need is always one click away.*
 
-- macOS on Apple silicon
+**Animated characters for each agent**
+Each session gets its own pixel character. Claude Code sessions get one of 100 random characters that stays the same
+across restarts. Antigravity is an astronaut and Cursor Agent is a cube robot. A character works while its agent works,
+cheers when it finishes, and shows x x eyes and stops moving when the agent has ended.
+*Benefit: you read the state of ten sessions in one glance, without opening any of them.*
+
+**Finished and needs-you notifications**
+A dot appears when an agent finishes or needs your input, including very short replies. `⌘J` jumps to the next finished session.
+*Benefit: you stop polling terminals and go straight to the ones that need you.*
+
+**Edited files per terminal**
+The Files panel lists what a terminal changed in its git repository, with added and removed line counts. Hover a file and hold `Space`
+for a GitHub-style diff.
+*Benefit: review what an agent touched without leaving the terminal or running `git diff`.*
+
+### Never lose a session
+
+**Resume button**
+When an agent has stopped (you quit the app, installed an update, or it timed out), a **Resume** button appears at the top right of that
+terminal. It runs the right resume command for that exact session, for Claude Code, Cursor Agent and Antigravity.
+In Settings you choose whether it resumes normally, always with `--dangerously-skip-permissions`, or the same way the session was started.
+The arrow next to the button lets you pick either mode for a single resume.
+*Benefit: a restart costs you one click per session instead of rebuilding your context by hand.*
+
+**Resume on launch, saved workspaces and history**
+Terminus offers to restore your previous windows, groups and folders when it starts. Older sessions stay in Settings, and you can save
+named workspaces.
+*Benefit: your working setup survives updates and restarts.*
+
+**Auto-stop for idle Claude sessions**
+Optionally sends Ctrl+C to Claude sessions that have been idle for a time you choose.
+*Benefit: forgotten sessions do not keep running.*
+
+### A browser your agents can use while you watch
+
+<p align="center">
+  <img src="docs/images/browser-agent.png" alt="A browser tab split beside a terminal while an agent fills in a form" width="900">
+</p>
+
+**Built-in browser with profiles and pinned URLs**
+Open a browser tab next to your terminals, pin the sites you use all day, and keep separate logins and cookies in named profiles such as
+Work and Personal. The browser has its own storage and does not use your Chrome profile.
+*Benefit: dashboards sit beside the terminal that deploys them, without switching apps.*
+
+**Split a browser beside a terminal**
+With a browser open, the split buttons put it next to the terminal you were just using.
+*Benefit: docs or a dashboard stay visible while you type.*
+
+**Browser control for coding agents**
+Claude Code, Cursor Agent and Antigravity can open pages, read them, and click, type, press keys and scroll in a browser tab. You see an
+orange pointer move to each element, a highlight on what it touches, and a banner on the tab with a **Stop** button.
+Agents only control tabs they open themselves, or tabs you share with the robot button, and they use a separate "Agent" profile unless
+you choose another in Settings.
+*Benefit: agents can test your web app or fill in a form, and you can see and interrupt every step.*
+
+**One-click install into your agents**
+Settings → Browser profiles lists Claude Code, Cursor Agent and Antigravity. Press Install and Terminus adds one entry, `terminus-browser`,
+to that agent's settings. The first time an agent runs in a terminal without it, Terminus asks if you want it installed.
+*Benefit: you can say "use the Terminus browser" and the agent knows how.*
+
+### Sign in faster
+
+**Login button**
+The ID badge icon next to the globe opens a list of your saved logins by nickname, for example your AWS SSO or Pinniped login. Pick one and it
+runs in the background. A small panel shows the output and lets you type if it asks for a code. The button turns green or red when it finishes.
+Add your logins in Settings → Logins; a shortcut from your shell setup works as the command too.
+*Benefit: the daily login routine is two clicks, and you never open a terminal for it.*
+
+**Per-terminal secrets**
+Add a key and value to a terminal. Clicking the key copies a short note and the path of a temporary file holding the value, never the value
+itself, so you can paste it to an agent without exposing the secret. Values live in memory only and the files are removed when you close the
+terminal or quit.
+*Benefit: agents can use a secret without it appearing in a chat.*
+
+### Built for DevOps
+
+**Isolated kubectl and Docker contexts**
+Each terminal keeps its own kubectl context and Docker configuration, shown on the session row with a clear marker for production.
+*Benefit: switching a context in one terminal never changes another.*
+
+**Command palette**
+`⌘K` opens a library of DevOps commands with fill-in fields, which you can extend.
+*Benefit: long commands become a few keystrokes.*
+
+**Port forwarding**
+Listening ports are detected automatically and you can forward more with one click.
+*Benefit: local servers and remote services are one click away.*
+
+### Make it yours
+
+**Themes and feature toggles**
+Pick a theme, font and size, and turn individual features on or off in Settings.
+
+**Automatic updates**
+Terminus checks the project's releases in the background and offers **Update now** or **Later**.
+
+<p align="center">
+  <img src="docs/images/settings-browser.png" alt="Settings page for browser profiles and agent control" width="760">
+</p>
 
 ## Installation
+
+Requires macOS on Apple silicon.
 
 1. Download `Terminus-arm64.zip` from the [latest release](https://github.com/Amaldeep98/Terminus/releases/latest).
 2. Unzip it and move `Terminus.app` to `~/Applications` (or `/Applications`).
@@ -38,15 +155,26 @@ A macOS terminal built for working with many Claude Code and DevOps sessions at 
 | --- | --- |
 | `⌘T` | New terminal |
 | `⌘K` | Command palette |
-| `⌘J` | Jump to finished Claude sessions |
+| `⌘J` | Jump to a finished session |
+| `⌘R` | Rename the session |
+| `⌘D` | Split side by side |
 | `⌘,` | Settings |
 
-Right-click a terminal in the session list for rename, move, split, character and other options.
+Right-click a session in the list for rename, move, split, character and other options. Hold `Space` over a file in the Files panel to preview it.
+
+Inside any Terminus terminal, `terminus-browser help` lists the browser commands an agent can use.
+
+## Security and privacy
+
+- Secrets are kept in memory only. Temporary files are created with owner-only permissions and removed on close, quit and next launch.
+- Browser control uses a private socket and a random token that only your user account can read, and it can be turned off in Settings.
+- Installing the browser tools into an agent adds one entry and leaves the rest of that agent's settings untouched, with a backup of the original file.
+- Updates are downloaded over HTTPS from this repository only, checked against a SHA-256 hash and a code signature check before they replace the app.
+- Git diffs run with external diff tools and filters disabled, so a repository cannot run programs through its own configuration.
 
 ## Updates
 
-Terminus checks this repository's releases in the background and shows an **Update available** card with
-**Update now** and **Later**. Updates can also be checked from Settings → Updates, where the automatic check can be turned off.
+Terminus shows an **Update available** card with **Update now** and **Later**. You can also check from Settings → Updates, where the automatic check can be turned off.
 
 ## Development
 

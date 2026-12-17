@@ -589,9 +589,10 @@ const agentKind = (t) => (isBrowser(t) ? '' : t.agent || (!t.claude && t.lastWas
 const claudeHere = (t) => !isBrowser(t) && (t.claude || t.stopped || ((t.cId || t.lastOsc) && t.cCwd && t.cCwd === t.cwd));
 function tabSub(t) {
   if (isBrowser(t)) return (t.pinned ? 'Pinned · ' : '') + (hostOf(t.url) || 'blank page');
-  if (t.work === 'working') return 'Claude working…';
+  const who = t.agent === 'cursor' ? 'Cursor Agent' : t.agent === 'ag' ? 'Antigravity' : 'Claude';
+  if (t.work === 'working') return who + ' working…';
   if (t.unseen) return (t.attn ? 'Needs your input · ' : 'Finished ') + new Date(t.doneAt || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  if (t.claude) return 'Claude · idle';
+  if (t.claude) return who + ' · idle';
   if (t.stopped) return 'Claude stopped (idle) · terminal still open';
   return (t.proc || 'shell') + (t.cwd ? ' · ' + t.cwd.replace(home, '~') : '');
 }
