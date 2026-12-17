@@ -49,6 +49,7 @@ const badges = new Map();
 let quitting = false;
 const changes = require('./changes')({ ipcMain });
 const features = require('./features')({ changes, ipcMain, BrowserWindow, shell, app, wins, ready, DATA, HOME, ptyPids: () => [...ptys.values()].map((r) => [r.p.pid, r.id]) });
+const webctl = require('./webcontrol')({ ipcMain, BrowserWindow, webContents: require('electron').webContents, DATA, BIN, getSettings: () => features.getSettings() });
 
 function send(winId, ch, ...args) {
   const w = wins.get(winId);
@@ -392,7 +393,7 @@ ipcMain.on('notify', (e, { title, body, tab }) => {
   n.show();
 });
 // ---- per-terminal variables (values never leave the main process except into the terminal's own environment)
-app.on('will-quit', () => vault.sweep());
+app.on('will-quit', () => { vault.sweep(); webctl.stop(); });
 ipcMain.handle('vault:list', (e, vid) => ({ keys: vault.keys(vid) }));
 ipcMain.handle('vault:set', (e, { vid, key, value }) => vault.set(vid, key, value));
 ipcMain.handle('vault:del', (e, { vid, key }) => vault.del(vid, key));
@@ -532,6 +533,7 @@ const updater = require('./updater')({ DATA, getSettings: () => features.getSett
 app.whenReady().then(async () => {
   buildMenu();
   updater.start();
+  webctl.start();
   let saved = { windows: [] }, savedAt = Date.now();
   try { saved = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); savedAt = fs.statSync(STATE_FILE).mtimeMs; } catch {}
   const list = (saved.windows || []).filter((s) => s.groups && s.groups.some((g) => g.tabs.length));

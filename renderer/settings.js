@@ -229,9 +229,15 @@ function commands() {
 }
 
 // ---------------------------------------------------------------- browser profiles
+const TXT = 'Use the Terminus browser for this: run `terminus-browser help` in the terminal, then drive the page with it.';
 function browserProfiles() {
   const root = el(`<div><h3>Browser profiles</h3><p class="muted">The built-in browser has its own storage, separate from Chrome. Each profile keeps its own logins and cookies. Switch from the profile button in a browser tab’s toolbar.</p>
-    <div class="form"><input id="bpname" maxlength="24" placeholder="Profile name (e.g. Work)"><button class="btn" id="bpadd">Add</button></div><div class="clist"></div></div>`);
+    <div class="form"><input id="bpname" maxlength="24" placeholder="Profile name (e.g. Work)"><button class="btn" id="bpadd">Add</button></div><div class="clist"></div>
+    <h3>Agent control</h3><label class="frow2"><span><b>Let coding agents use the browser</b><small>Claude, Cursor Agent and others can run <code>terminus-browser help</code> in any Terminus terminal, then open pages and click, type and scroll in a browser tab. You see a pointer and a banner on that tab, and can press Stop at any time. Agents only touch tabs they open themselves or tabs you share with the robot button.</small></span><span class="switch"><input type="checkbox" id="agb"><i></i></span></label>
+    <div class="form"><button class="btn" id="agcopy">Copy a one-line instruction for an agent</button></div></div>`);
+  root.querySelector('#agb').checked = itz.settings.agentBrowser !== false;
+  root.querySelector('#agb').onchange = (e) => itz.setSettings({ agentBrowser: e.target.checked });
+  root.querySelector('#agcopy').onclick = () => { itz.copy ? itz.copy(TXT) : navigator.clipboard.writeText(TXT); };
   const draw = () => {
     const l = root.querySelector('.clist'); l.innerHTML = '';
     l.appendChild(el('<div class="crow"><div><b>Default</b><div class="mono">always available</div></div></div>'));

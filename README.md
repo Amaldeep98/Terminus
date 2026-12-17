@@ -11,6 +11,7 @@ A macOS terminal built for working with many Claude Code and DevOps sessions at 
 - **Isolated kubectl and Docker contexts** per terminal
 - **Command palette** (`⌘K`) with a library of DevOps commands and fill-in fields
 - **Built-in browser layer** with pinned URLs and switchable profiles (separate logins and cookies)
+- **Browser control for coding agents**: run `terminus-browser help` in a Terminus terminal; Claude, Cursor Agent and others can open pages and click, type and scroll in a browser tab while you watch a pointer and a banner (Stop at any time)
 - **Resume button** for Claude, Cursor Agent and Antigravity sessions, with a setting for the permission mode
 - **Per-agent characters** for Claude, Antigravity and Cursor Agent
 - **Port forwarding** and automatic detection of listening ports

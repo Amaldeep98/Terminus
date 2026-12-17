@@ -237,6 +237,31 @@ const SVG = {
 
 const PROF_RE = /^[A-Za-z0-9 _-]{1,24}$/;
 const profPart = (p) => (p && PROF_RE.test(p) ? 'persist:itermsz-web-' + p.toLowerCase().replace(/[^a-z0-9]+/g, '-') : 'persist:itermsz-web');
+// a tab a coding agent is allowed to drive (the `terminus-browser` command): marked clearly, and the user can take it back at any time
+function setAgent(tab, on) {
+  tab.agent = !!on;
+  tab.host.classList.toggle('agent-on', tab.agent);
+  const btn = tab.host.querySelector('.agentbtn'); if (btn) btn.classList.toggle('on', tab.agent);
+  let bar = tab.host.querySelector('.agentbar');
+  if (tab.agent && !bar) {
+    bar = document.createElement('div'); bar.className = 'agentbar';
+    bar.innerHTML = '<span><i></i>A coding agent is controlling this tab</span><button>Stop</button>';
+    bar.querySelector('button').onclick = () => setAgent(tab, false);
+    tab.host.insertBefore(bar, tab.host.querySelector('webview'));
+  } else if (!tab.agent && bar) bar.remove();
+  try { api.send('web:agent', tab.id, tab.agent); } catch {}
+  setTimeout(() => { fitAll(); placeWebs(); }, 30);
+}
+function agentReveal(id) {
+  const g = groupOf(id); if (!g) return;
+  if (S.active === g.id && !S.web && g.panes.includes(id)) return; // already visible in a split
+  S.active = g.id; showWeb(id);
+}
+api.on('webctl:open', (req, url, profile) => {
+  openBrowser(url, { profile: PROF_RE.test(profile || '') ? profile : '' }).then((tab) => { setAgent(tab, true); api.send('webctl:opened', req, tab.id); });
+});
+api.on('webctl:show', (id) => { const t = tabs.get(id); if (t && isBrowser(t)) agentReveal(id); });
+api.on('webctl:release', (id) => { const t = tabs.get(id); if (t && isBrowser(t) && t.agent) setAgent(t, false); });
 async function profileMenu(tab) {
   const names = ['', ...(settings.profiles || [])];
   const r = await api.invoke('ctx', [...names.map((n) => ({ label: n || 'Default', id: 'p:' + n, checked: (tab.profile || '') === n })), { type: 'separator' }, { label: 'New or manage profiles…', id: 'manage' }]);
@@ -257,7 +282,7 @@ function makeBrowser(id, o = {}) {
   const host = tab.host = document.createElement('div');
   host.className = 'browser';
   host.innerHTML = `<div class="btool"><button data-a="back" title="Back">‹</button><button data-a="fwd" title="Forward">›</button><button data-a="reload" title="Reload">⟳</button><button data-a="home" title="Go to pinned URL">⌂</button>` +
-    `<button data-a="prof" class="bprof" title="Browser profile: cookies and logins are kept separately per profile"></button><input class="burl" spellcheck="false" placeholder="Enter a URL or search"><button data-a="pin" title="Pin this URL">${SVG.pin}</button><button data-a="ext" title="Open in your default browser">${SVG.ext}</button><button data-a="hide" class="hidebtn" title="Back to the terminal — this browser keeps running in the background">⌨ Terminal</button><button data-a="close" title="Close this browser tab (stops it)">✕</button></div>`;
+    `<button data-a="prof" class="bprof" title="Browser profile: cookies and logins are kept separately per profile"></button><input class="burl" spellcheck="false" placeholder="Enter a URL or search"><button data-a="agent" class="agentbtn" title="Let a coding agent control this tab (it will show a pointer and every step)">&#129302;</button><button data-a="pin" title="Pin this URL">${SVG.pin}</button><button data-a="ext" title="Open in your default browser">${SVG.ext}</button><button data-a="hide" class="hidebtn" title="Back to the terminal — this browser keeps running in the background">⌨ Terminal</button><button data-a="close" title="Close this browser tab (stops it)">✕</button></div>`;
   const wv = tab.wv = document.createElement('webview');
   tab.profile = o.profile && PROF_RE.test(o.profile) ? o.profile : '';
   wv.setAttribute('partition', profPart(tab.profile));
@@ -276,7 +301,7 @@ function makeBrowser(id, o = {}) {
   tab.sync = sync;
   const lock = () => { try { api.send('web:lock', wv.getWebContentsId(), tab.pinned ? originOf(tab.pinUrl || tab.url) : null); } catch {} };
   tab.lock = lock;
-  wv.addEventListener('dom-ready', lock);
+  wv.addEventListener('dom-ready', () => { lock(); try { api.send('web:reg', id, wv.getWebContentsId()); if (tab.agent) api.send('web:agent', id, true); } catch {} });
   const nav = (e) => { if (e.isMainFrame === false) return; tab.url = e.url; if (document.activeElement !== input) sync(); redrawText(); save(); };
   wv.addEventListener('did-navigate', nav);
   wv.addEventListener('did-navigate-in-page', nav);
@@ -297,6 +322,7 @@ function makeBrowser(id, o = {}) {
     else if (a === 'home') wv.loadURL(tab.pinUrl || tab.url).catch(() => {});
     else if (a === 'ext') api.send('open-url', tab.url);
     else if (a === 'prof') profileMenu(tab);
+    else if (a === 'agent') setAgent(tab, !tab.agent);
     else if (a === 'pin') togglePin(tab);
     else if (a === 'close') closeTab(id);
     else if (a === 'hide') hideWeb();
@@ -379,7 +405,7 @@ function removeTab(id, { kill = true } = {}) {
   const tab = tabs.get(id);
   if (!tab) return;
   const g = groupOf(id);
-  if (isBrowser(tab)) { try { api.send('web:lock', tab.wv.getWebContentsId(), null); } catch {} tab.host.remove(); }
+  if (isBrowser(tab)) { try { api.send('web:lock', tab.wv.getWebContentsId(), null); api.send('web:gone', tab.id); } catch {} tab.host.remove(); }
   else { if (kill) { api.send('pty:kill', id); api.invoke('vault:drop', tab.vid); } tab.term.dispose(); }
   tabs.delete(id);
   if (S.web === id) S.web = null;
