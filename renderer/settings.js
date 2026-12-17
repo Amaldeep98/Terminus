@@ -29,7 +29,7 @@ function open(section) {
   if (m) { m.close(); }
   const body = el('<div class="settings"><nav></nav><div class="spane"></div></div>');
   const nav = body.querySelector('nav'), pane = body.querySelector('.spane');
-  const sections = { appearance: ['Appearance', appearance], features: ['Features', features], sessions: ['Sessions', sessions], updates: ['Updates', updates], commands: ['Commands', commands], pins: ['Pinned URLs', pins] };
+  const sections = { appearance: ['Appearance', appearance], features: ['Features', features], sessions: ['Sessions', sessions], updates: ['Updates', updates], commands: ['Commands', commands], pins: ['Pinned URLs', pins], browser: ['Browser profiles', browserProfiles] };
   let cur = section && sections[section] ? section : 'appearance';
   const show = (k) => {
     cur = k; pane.innerHTML = ''; pane.appendChild(sections[k][1]());
@@ -157,6 +157,16 @@ function sessions() {
   resume.querySelector('input').onchange = (e) => itz.setSettings({ askResume: e.target.checked });
   root.appendChild(resume);
 
+  const rs = S.resume || {};
+  const rcard = el(`<div class="akcard"><div class="frow2"><span><b>Resume button</b><small>What the ↻ Resume button inside a stopped terminal runs. “Same as before” repeats the permission flags that session was started with.</small></span>
+    <select id="rMode"><option value="same">Same as before</option><option value="plain">Always normal (no --dangerously-skip-permissions)</option><option value="danger">Always --dangerously-skip-permissions</option></select></div>
+    <div class="akmin">Antigravity resume command <input id="agCmd" class="wide" maxlength="80" placeholder="the command your Antigravity CLI uses to resume" value="${esc(rs.agCmd || '')}"></div>
+    <small class="muted">Cursor Agent resumes with <code>cursor-agent resume</code> (your latest chat). Only a plain command and arguments are accepted.</small></div>`);
+  rcard.querySelector('#rMode').value = rs.mode || 'same';
+  rcard.querySelector('#rMode').onchange = (e) => itz.setSettings({ resume: { ...(itz.settings.resume || {}), mode: e.target.value } });
+  rcard.querySelector('#agCmd').onchange = (e) => { const v = e.target.value.trim(); if (v && !/^[A-Za-z0-9._\/~-]+( [A-Za-z0-9._\/=:-]+)*$/.test(v)) { e.target.value = ''; return; } itz.setSettings({ resume: { ...(itz.settings.resume || {}), agCmd: v } }); };
+  root.appendChild(rcard);
+
   const ak = S.autoKill || { enabled: false, minutes: 60 };
   const kill = el(`<div class="akcard"><label class="frow2"><span><b>Auto-stop idle Claude sessions</b><small>Sends Ctrl+C to Claude when a terminal has had no typing, output or selection for this long, so forgotten Claude sessions don't pile up and slow your Mac. <span style="color:var(--text)">The terminal stays open</span> — only Claude exits, and a Claude that is working is never touched. Bring one back from the tab’s right-click menu → Resume Claude session.</small></span><span class="switch"><input type="checkbox" id="akOn" ${ak.enabled ? 'checked' : ''}><i></i></span></label>
     <div class="akmin">Stop after <input id="akMin" type="number" min="1" max="1440" value="${ak.minutes}"> minutes idle</div></div>`);
@@ -213,6 +223,29 @@ function commands() {
     itz.setSettings({ commands: [...(itz.settings.commands || []), { cat: root.querySelector('#ccat').value.trim() || 'Custom', title: root.querySelector('#ctitle').value.trim() || cmd.split(' ').slice(0, 2).join(' '), cmd, desc: root.querySelector('#cdesc').value.trim() }] });
     ['#ccat', '#ctitle', '#ccmd', '#cdesc'].forEach((s) => { root.querySelector(s).value = ''; });
     draw();
+  };
+  draw();
+  return root;
+}
+
+// ---------------------------------------------------------------- browser profiles
+function browserProfiles() {
+  const root = el(`<div><h3>Browser profiles</h3><p class="muted">The built-in browser has its own storage, separate from Chrome. Each profile keeps its own logins and cookies. Switch from the profile button in a browser tab’s toolbar.</p>
+    <div class="form"><input id="bpname" maxlength="24" placeholder="Profile name (e.g. Work)"><button class="btn" id="bpadd">Add</button></div><div class="clist"></div></div>`);
+  const draw = () => {
+    const l = root.querySelector('.clist'); l.innerHTML = '';
+    l.appendChild(el('<div class="crow"><div><b>Default</b><div class="mono">always available</div></div></div>'));
+    (itz.settings.profiles || []).forEach((p, i) => {
+      const r = el(`<div class="crow"><div><b>${esc(p)}</b></div><span><button class="ibtn" data-a="del" title="Remove from the list (saved logins stay on disk)">✕</button></span></div>`);
+      r.querySelector('[data-a=del]').onclick = () => { itz.setSettings({ profiles: (itz.settings.profiles || []).filter((_, j) => j !== i) }); draw(); };
+      l.appendChild(r);
+    });
+  };
+  root.querySelector('#bpadd').onclick = () => {
+    const v = root.querySelector('#bpname').value.trim();
+    if (!/^[A-Za-z0-9 _-]{1,24}$/.test(v) || v.toLowerCase() === 'default' || (itz.settings.profiles || []).some((p) => p.toLowerCase() === v.toLowerCase())) return;
+    itz.setSettings({ profiles: [...(itz.settings.profiles || []), v] });
+    root.querySelector('#bpname').value = ''; draw();
   };
   draw();
   return root;

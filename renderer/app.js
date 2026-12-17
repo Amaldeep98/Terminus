@@ -128,39 +128,59 @@ function freshHat() {
 const FLAG_RE = /^(--dangerously-skip-permissions|--permission-mode (acceptEdits|plan|bypassPermissions|default|auto|dontAsk))?$/;
 const validFlags = (f) => (typeof f === 'string' && FLAG_RE.test(f) ? f : '');
 const SHELL_RE = /^-?(zsh|bash|fish|sh|dash|ksh)?$/;
+const resumeMode = () => (settings.resume && settings.resume.mode) || 'same'; // same | plain | danger
+const effFlags = (t) => { const m = resumeMode(); return m === 'danger' ? '--dangerously-skip-permissions' : m === 'plain' ? '' : validFlags(t.cFlags); };
+const AGENT_NAMES = { cursor: 'Cursor Agent', ag: 'Antigravity' };
+const CMD_RE = /^[A-Za-z0-9._\/~-]+( [A-Za-z0-9._\/=:-]+)*$/; // a plain command and arguments, no shell characters
+function agentCmd(t) {
+  if (t.lastAgent === 'cursor') return (/^(cursor-agent|agent)$/.test(t.agentBin || '') ? t.agentBin : 'cursor-agent') + ' resume';
+  if (t.lastAgent === 'ag') { const c = String((settings.resume && settings.resume.agCmd) || '').trim(); return c.length <= 80 && CMD_RE.test(c) ? c : ''; }
+  return '';
+}
 function resumeClaude(t, flags) {
   if (!t || !/^[0-9a-f-]{36}$/i.test(t.cId || '') || t.claude) return;
-  const f = validFlags(flags === undefined ? t.cFlags : flags);
+  const f = validFlags(flags === undefined ? effFlags(t) : flags);
   t.stopped = false; t.rdismiss = '';
   api.send('pty:write', t.id, `claude ${f ? f + ' ' : ''}--resume ${t.cId}\r`);
   resumeBar(t); selectTab(t.id); focusTerm(t.id);
 }
-// "Resume Claude session" button, top right inside a terminal that used to run Claude but is back at its shell prompt
+function resumeAgent(t) {
+  const c = agentCmd(t);
+  if (!t || t.claude || !c) return;
+  t.rdismiss = '';
+  api.send('pty:write', t.id, c + '\r');
+  resumeBar(t); selectTab(t.id); focusTerm(t.id);
+}
+// Resume button, top right inside a terminal that used to run Claude, Cursor Agent or Antigravity but is back at its shell prompt
 function resumeBar(t) {
   if (!t || isBrowser(t) || !t.host) return;
-  const show = /^[0-9a-f-]{36}$/i.test(t.cId || '') && !t.claude && SHELL_RE.test(t.proc || '') && t.rdismiss !== t.cId && settings.features.claude !== false;
+  const agent = t.lastWas === 'agent' ? t.lastAgent : '';
+  const cmd = agent ? agentCmd(t) : '';
+  const key = agent ? 'a:' + agent : t.cId;
+  const show = !t.claude && SHELL_RE.test(t.proc || '') && t.rdismiss !== key && settings.features.claude !== false &&
+    (agent ? !!cmd : /^[0-9a-f-]{36}$/i.test(t.cId || ''));
   let b = t.host.querySelector('.rbar');
   if (!show) { b && b.remove(); return; }
-  const warn = t.cFlags === '--dangerously-skip-permissions';
-  const label = `Resume Claude${t.cName ? ' · ' + t.cName.slice(0, 28) : ''}`;
   if (!b) {
     b = document.createElement('div'); b.className = 'rbar';
-    b.innerHTML = '<button class="rgo"></button><button class="rmore" title="Resume with other permissions">▾</button><button class="rx" title="Hide">✕</button>';
+    b.innerHTML = '<button class="rgo"></button><button class="rmore" title="Choose how to resume">▾</button><button class="rx" title="Hide">✕</button>';
     t.host.appendChild(b);
-    b.querySelector('.rgo').onclick = () => resumeClaude(t);
-    b.querySelector('.rx').onclick = () => { t.rdismiss = t.cId; resumeBar(t); };
+    b.querySelector('.rgo').onclick = () => (t.lastWas === 'agent' ? resumeAgent(t) : resumeClaude(t));
+    b.querySelector('.rx').onclick = () => { t.rdismiss = t.lastWas === 'agent' ? 'a:' + t.lastAgent : t.cId; resumeBar(t); };
     b.querySelector('.rmore').onclick = async () => {
-      const r = await api.invoke('ctx', [{ label: 'Resume (same as before)', id: 'same' }, { label: 'Resume with default permissions', id: 'plain' }, { label: 'Resume with --dangerously-skip-permissions', id: 'danger' }]);
-      if (r === 'same') resumeClaude(t); else if (r === 'plain') resumeClaude(t, ''); else if (r === 'danger') resumeClaude(t, '--dangerously-skip-permissions');
+      const r = await api.invoke('ctx', [{ label: 'Resume normally (without --dangerously-skip-permissions)', id: 'plain' }, { label: 'Resume with --dangerously-skip-permissions', id: 'danger' }]);
+      if (r === 'plain') resumeClaude(t, ''); else if (r === 'danger') resumeClaude(t, '--dangerously-skip-permissions');
     };
   }
-  const go = b.querySelector('.rgo');
-  go.textContent = '↻ ' + label; go.classList.toggle('warn', warn);
-  go.title = `Runs: claude ${t.cFlags ? t.cFlags + ' ' : ''}--resume ${t.cId}`;
+  const go = b.querySelector('.rgo'), f = effFlags(t);
+  b.querySelector('.rmore').style.display = agent ? 'none' : '';
+  go.classList.toggle('warn', !agent && f === '--dangerously-skip-permissions');
+  if (agent) { go.textContent = '↻ Resume ' + AGENT_NAMES[agent]; go.title = 'Runs: ' + cmd; }
+  else { go.textContent = '↻ Resume Claude' + (t.cName ? ' · ' + t.cName.slice(0, 28) : ''); go.title = `Runs: claude ${f ? f + ' ' : ''}--resume ${t.cId}`; }
 }
 function baseTab(id, o) {
   return { id, kind: 'term', title: o.title || '', custom: !!o.custom, auto: '', proc: '', cwd: o.cwd || '', claude: false, kube: '',
-    work: o.work || 'idle', unseen: !!o.unseen, doneAt: 0, osc: o.osc || '', la: o.la || Date.now(), lastOsc: o.lastOsc || '', hat: o.hat || freshHat(), vid: o.vid || crypto.randomUUID(), nkeys: 0, cCwd: (o.claudeId || o.lastOsc) ? (o.cwd || '') : '', cName: o.claudeName || '', cFlags: validFlags(o.claudeFlags), cId: /^[0-9a-f-]{36}$/i.test(o.claudeId || '') ? o.claudeId : '' };
+    work: o.work || 'idle', unseen: !!o.unseen, doneAt: 0, osc: o.osc || '', la: o.la || Date.now(), lastOsc: o.lastOsc || '', hat: o.hat || freshHat(), vid: o.vid || crypto.randomUUID(), nkeys: 0, cCwd: (o.claudeId || o.lastOsc) ? (o.cwd || '') : '', cName: o.claudeName || '', cFlags: validFlags(o.claudeFlags), lastWas: o.lastWas || '', lastAgent: o.agent || '', agentBin: o.agentBin || '', agent: '', cId: /^[0-9a-f-]{36}$/i.test(o.claudeId || '') ? o.claudeId : '' };
 }
 
 function makeTab(id, o = {}) {
@@ -215,15 +235,33 @@ const SVG = {
   claude: '<svg viewBox="0 0 16 16"><path d="M8 2v3M8 11v3M2 8h3M11 8h3M4 4l2 2M10 10l2 2M12 4l-2 2M6 10l-2 2"/></svg>',
 };
 
+const PROF_RE = /^[A-Za-z0-9 _-]{1,24}$/;
+const profPart = (p) => (p && PROF_RE.test(p) ? 'persist:itermsz-web-' + p.toLowerCase().replace(/[^a-z0-9]+/g, '-') : 'persist:itermsz-web');
+async function profileMenu(tab) {
+  const names = ['', ...(settings.profiles || [])];
+  const r = await api.invoke('ctx', [...names.map((n) => ({ label: n || 'Default', id: 'p:' + n, checked: (tab.profile || '') === n })), { type: 'separator' }, { label: 'New or manage profiles…', id: 'manage' }]);
+  if (!r) return;
+  if (r === 'manage') itz.emit('settings-open', 'browser');
+  else if (r.startsWith('p:')) switchProfile(tab, r.slice(2));
+}
+// a page's cookies belong to its profile, so switching reopens the same page in the other profile
+function switchProfile(tab, name) {
+  if ((tab.profile || '') === name) return;
+  const url = tab.pinned ? (tab.pinUrl || tab.url) : tab.url, pinned = tab.pinned;
+  closeTab(tab.id);
+  openBrowser(url === 'about:blank' ? '' : url, { pinned, profile: name });
+}
 function makeBrowser(id, o = {}) {
   const tab = { id, kind: 'browser', title: o.title || '', custom: !!o.custom, url: o.url || 'about:blank', pinned: !!o.pinned, pinUrl: o.pinUrl || '',
     pageTitle: o.pageTitle || '', work: 'idle', unseen: false, claude: false, cwd: '', proc: '', kube: '', la: o.la || Date.now() };
   const host = tab.host = document.createElement('div');
   host.className = 'browser';
   host.innerHTML = `<div class="btool"><button data-a="back" title="Back">‹</button><button data-a="fwd" title="Forward">›</button><button data-a="reload" title="Reload">⟳</button><button data-a="home" title="Go to pinned URL">⌂</button>` +
-    `<input class="burl" spellcheck="false" placeholder="Enter a URL or search"><button data-a="pin" title="Pin this URL">${SVG.pin}</button><button data-a="ext" title="Open in your default browser">${SVG.ext}</button><button data-a="hide" class="hidebtn" title="Back to the terminal — this browser keeps running in the background">⌨ Terminal</button><button data-a="close" title="Close this browser tab (stops it)">✕</button></div>`;
+    `<button data-a="prof" class="bprof" title="Browser profile: cookies and logins are kept separately per profile"></button><input class="burl" spellcheck="false" placeholder="Enter a URL or search"><button data-a="pin" title="Pin this URL">${SVG.pin}</button><button data-a="ext" title="Open in your default browser">${SVG.ext}</button><button data-a="hide" class="hidebtn" title="Back to the terminal — this browser keeps running in the background">⌨ Terminal</button><button data-a="close" title="Close this browser tab (stops it)">✕</button></div>`;
   const wv = tab.wv = document.createElement('webview');
-  wv.setAttribute('partition', 'persist:itermsz-web');
+  tab.profile = o.profile && PROF_RE.test(o.profile) ? o.profile : '';
+  wv.setAttribute('partition', profPart(tab.profile));
+  host.querySelector('.bprof').textContent = tab.profile || 'Default';
   wv.setAttribute('src', tab.url);
   host.appendChild(wv);
   document.getElementById('webs').appendChild(host);
@@ -258,6 +296,7 @@ function makeBrowser(id, o = {}) {
     else if (a === 'reload') wv.reload();
     else if (a === 'home') wv.loadURL(tab.pinUrl || tab.url).catch(() => {});
     else if (a === 'ext') api.send('open-url', tab.url);
+    else if (a === 'prof') profileMenu(tab);
     else if (a === 'pin') togglePin(tab);
     else if (a === 'close') closeTab(id);
     else if (a === 'hide') hideWeb();
@@ -296,7 +335,7 @@ async function openBrowser(url, o = {}) {
     if (ex) return selectTab(ex.id);
   }
   const g = activeGroup(), id = uid();
-  const tab = makeBrowser(id, { url: url ? normUrl(url) : 'about:blank', pinned: !!o.pinned, pinUrl: o.pinned ? normUrl(url) : '' });
+  const tab = makeBrowser(id, { url: url ? normUrl(url) : 'about:blank', pinned: !!o.pinned, pinUrl: o.pinned ? normUrl(url) : '', profile: o.profile || '' });
   g.tabs.push(id);
   showWeb(id);
   if (o.pinned) tab.lock();
@@ -498,6 +537,7 @@ function tabName(t) {
   return t.auto || 'shell';
 }
 // this terminal is (or was, in this same folder) running a Claude session
+const agentKind = (t) => (isBrowser(t) ? '' : t.agent || (!t.claude && t.lastWas === 'agent' ? t.lastAgent : ''));
 const claudeHere = (t) => !isBrowser(t) && (t.claude || t.stopped || ((t.cId || t.lastOsc) && t.cCwd && t.cCwd === t.cwd));
 function tabSub(t) {
   if (isBrowser(t)) return (t.pinned ? 'Pinned · ' : '') + (hostOf(t.url) || 'blank page');
@@ -602,13 +642,14 @@ function renderSide() {
     const d = document.createElement('div');
     d.dataset.id = id;
     d.title = 'Last active: ' + fmtWhen(t.la);
-    const gone = !t.claude && (t.stopped || (/^[0-9a-f-]{36}$/i.test(t.cId || '') && t.work !== 'working')); // Claude session ended or was killed
-    const mc = !isBrowser(t) && settings.features.mascot !== false && (t.claude || claudeHere(t) || t.work === 'working' || gone);
+    const ak = agentKind(t);
+    const gone = !t.claude && (t.stopped || !!ak || (/^[0-9a-f-]{36}$/i.test(t.cId || '') && t.work !== 'working')); // Claude session ended or was killed
+    const mc = !isBrowser(t) && settings.features.mascot !== false && (t.claude || claudeHere(t) || t.work === 'working' || gone || !!ak);
     const mstate = t.work === 'working' ? 'work' : t.unseen && !t.attn ? 'cheer' : gone ? 'dead' : 'idle';
     d.className = 'item' + ((g.focus === id && !S.web) || S.web === id ? ' active' : '') + (g.panes.length > 1 && g.panes.includes(id) ? ' insplit' : '') +
       (t.work === 'working' ? ' working' : '') + (mc ? ' mascot' : '') + (t.unseen ? ' unseen' : '') + (t.claude ? ' claude' : '') + (isBrowser(t) ? ' web' : '');
     d.draggable = true;
-    const icon = mc ? window.mascot(mstate, t.hat, id) : t.work === 'working' ? '<span class="spin"></span>' : isBrowser(t) ? (t.pinned ? SVG.pin : SVG.globe) : t.claude ? SVG.claude : SVG.term;
+    const icon = mc ? window.mascot(mstate, t.hat, id, ak) : t.work === 'working' ? '<span class="spin"></span>' : isBrowser(t) ? (t.pinned ? SVG.pin : SVG.globe) : t.claude ? SVG.claude : SVG.term;
     const kube = !isBrowser(t) && t.kube ? `<div class="kube${/prod|prd|live/i.test(t.kube) ? ' prod' : ''}" title="kubectl context for this terminal only">⎈ ${esc(t.kube)}</div>` : '';
     d.innerHTML = `<span class="ico">${icon}</span><div class="txt"><div class="ttl">${esc(tabName(t))}</div><div class="sub">${esc(tabSub(t))}</div>${t.cName && claudeHere(t) ? `<div class="cname" title="Claude session name (set with /rename)">✻ ${esc(t.cName)}</div>` : ''}${kube}</div>` +
       (t.unseen ? '<span class="ndot"></span>' : '') + `<span class="when" data-la="${t.la}">${relWhen(t.la)}</span>` + `<button class="mvbtn" title="Move to another group or window">${SVG.move}</button>` + (isBrowser(t) ? '' : `<button class="kbtn${t.nkeys ? ' has' : ''}" title="Secrets for this terminal (kept in memory only; Claude only gets the name and a temp-file path)">${SVG.key}${t.nkeys ? `<i>${t.nkeys}</i>` : ''}</button>`) + `<button class="x" title="Close">✕</button>`;
@@ -952,7 +993,7 @@ async function moreMenu() {
 function meta(id) {
   const t = tabs.get(id);
   return { id, kind: t.kind, title: t.title, custom: t.custom, unseen: t.unseen, work: t.work, cwd: t.cwd, osc: t.osc, claude: t.claude,
-    url: t.url, pinned: t.pinned, pinUrl: t.pinUrl, pageTitle: t.pageTitle, la: t.la, hat: t.hat, vid: t.vid, claudeId: t.cId, claudeName: t.cName, claudeFlags: t.cFlags, lastOsc: t.lastOsc };
+    url: t.url, pinned: t.pinned, pinUrl: t.pinUrl, pageTitle: t.pageTitle, la: t.la, hat: t.hat, vid: t.vid, claudeId: t.cId, claudeName: t.cName, claudeFlags: t.cFlags, lastOsc: t.lastOsc, lastWas: t.lastWas, agent: t.lastAgent, agentBin: t.agentBin, profile: t.profile };
 }
 async function sendTabs(ids, target, grp, layout, at) {
   const to = await api.invoke('move:tabs', { target, group: { ...grp, ...(layout || {}) }, tabs: ids.map(meta), at });
@@ -979,7 +1020,7 @@ function adopt(p) {
   p.tabs.forEach((m) => {
     if (m.kind === 'browser') { makeBrowser(m.id, m); }
     else {
-      const t = makeTab(m.id, { title: m.title, custom: m.custom, cwd: m.cwd, work: m.work, unseen: m.unseen, osc: m.osc, la: m.la, hat: m.hat, vid: m.vid, claudeId: m.claudeId, claudeName: m.claudeName, claudeFlags: m.claudeFlags, lastOsc: m.lastOsc });
+      const t = makeTab(m.id, { title: m.title, custom: m.custom, cwd: m.cwd, work: m.work, unseen: m.unseen, osc: m.osc, la: m.la, hat: m.hat, vid: m.vid, claudeId: m.claudeId, claudeName: m.claudeName, claudeFlags: m.claudeFlags, lastOsc: m.lastOsc, lastWas: m.lastWas, agent: m.agent, agentBin: m.agentBin });
       t.claude = m.claude;
       refreshKeys(t);
       if (m.buf) t.term.write(m.buf);
@@ -998,15 +1039,18 @@ function adopt(p) {
 api.on('pty:data', (id, d) => tabs.get(id)?.term?.write(d));
 api.on('pty:exit', (id) => closeTab(id, { kill: false }));
 let seenClaude = false;
-api.on('tab:info', ({ id, proc, cwd, claude, kube, cName, cId, cFlags }) => {
+api.on('tab:info', ({ id, proc, cwd, claude, kube, cName, cId, cFlags, agent, agentBin }) => {
   const t = tabs.get(id);
   if (!t || isBrowser(t)) return;
   if (claude && !seenClaude) { seenClaude = true; itz.emit('claude-seen'); }
   if (cId && /^[0-9a-f-]{36}$/i.test(cId)) { t.cId = cId; t.cName = cName || ''; if (cFlags !== undefined) t.cFlags = validFlags(cFlags); } // keep the last known session after Claude exits
   if (claude) { t.stopped = false; t.cCwd = cwd; if (goodTitle(t.osc)) t.lastOsc = t.osc; }
   else if (t.stopped && t.cCwd && cwd !== t.cCwd) t.stopped = false; // moved elsewhere: the old label no longer applies
-  const changed = t.proc !== proc || t.cwd !== cwd || t.claude !== claude || t.kube !== kube || t.cNameShown !== t.cName;
-  t.cNameShown = t.cName;
+  t.agent = agent || '';
+  if (agent) { t.lastWas = 'agent'; t.lastAgent = agent; if (/^(cursor-agent|agent)$/.test(agentBin || '')) t.agentBin = agentBin; else if (agent === 'cursor') t.agentBin = 'cursor-agent'; }
+  else if (claude) t.lastWas = 'claude';
+  const changed = t.agentShown !== t.agent || t.proc !== proc || t.cwd !== cwd || t.claude !== claude || t.kube !== kube || t.cNameShown !== t.cName;
+  t.cNameShown = t.cName; t.agentShown = t.agent;
   t.proc = proc; t.cwd = cwd; t.claude = claude; t.kube = kube || ''; t.auto = base(cwd === home ? '~' : cwd);
   if (changed) { redrawText(); emitCwd(); }
   resumeBar(t);
@@ -1133,9 +1177,10 @@ function snapshot(forWorkspace) {
     groups: S.groups.map((g) => ({ name: g.name, color: g.color, dir: g.dir, focus: g.tabs.indexOf(g.focus), panes: g.panes.map((p) => g.tabs.indexOf(p)),
       tabs: g.tabs.map((id) => {
         const t = tabs.get(id) || {};
-        const o = { title: t.title || '', custom: !!t.custom, kind: t.kind, url: t.url, pinned: t.pinned, pinUrl: t.pinUrl, kube: t.kube || '', la: t.la };
+        const o = { title: t.title || '', custom: !!t.custom, kind: t.kind, url: t.url, pinned: t.pinned, pinUrl: t.pinUrl, profile: t.profile || '', kube: t.kube || '', la: t.la };
         if (t.cId) { o.claudeId = t.cId; o.claudeName = t.cName || ''; o.claudeFlags = t.cFlags || ''; }
         if (t.lastOsc) o.lastOsc = t.lastOsc;
+        if (t.lastWas) { o.lastWas = t.lastWas; o.agent = t.lastAgent || ''; o.agentBin = t.agentBin || ''; }
         if (t.hat) o.hat = t.hat;
         if (t.vid && !forWorkspace) o.vid = t.vid;
         if (forWorkspace) { o.cwd = t.cwd || ''; if (t.kind !== 'browser' && t.claude) o.cmd = 'claude'; } else o.id = id;
@@ -1159,9 +1204,9 @@ function restoreState(r) {
     const ids = [];
     for (const stab of sg.tabs || []) {
       const id = uid();
-      if (stab.kind === 'browser') makeBrowser(id, { title: stab.title, custom: stab.custom, url: stab.url, pinned: stab.pinned, pinUrl: stab.pinUrl, la: stab.la });
+      if (stab.kind === 'browser') makeBrowser(id, { title: stab.title, custom: stab.custom, url: stab.url, pinned: stab.pinned, pinUrl: stab.pinUrl, profile: stab.profile, la: stab.la });
       else {
-        makeTab(id, { title: stab.title, custom: stab.custom, cwd: stab.cwd, la: stab.la, claudeId: stab.claudeId, claudeName: stab.claudeName, claudeFlags: stab.claudeFlags, lastOsc: stab.lastOsc, hat: stab.hat, vid: stab.vid });
+        makeTab(id, { title: stab.title, custom: stab.custom, cwd: stab.cwd, la: stab.la, claudeId: stab.claudeId, claudeName: stab.claudeName, claudeFlags: stab.claudeFlags, lastOsc: stab.lastOsc, lastWas: stab.lastWas, agent: stab.agent, agentBin: stab.agentBin, hat: stab.hat, vid: stab.vid });
         refreshKeys(tabs.get(id)); setTimeout(() => resumeBar(tabs.get(id)), 800);
         api.invoke('pty:create', { id, cols: 80, rows: 24, cwd: stab.cwd, kubeCtx: stab.kube || '', vid: stab.vid }).then(() => {
           if (stab.cmd) setTimeout(() => api.send('pty:write', id, stab.cmd + '\r'), 600);

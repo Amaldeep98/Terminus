@@ -10,7 +10,9 @@ A macOS terminal built for working with many Claude Code and DevOps sessions at 
 - **Edited files per terminal**: see what a terminal changed in its git repo and hold `Space` on a file for a GitHub-style diff
 - **Isolated kubectl and Docker contexts** per terminal
 - **Command palette** (`⌘K`) with a library of DevOps commands and fill-in fields
-- **Built-in browser layer** with pinned URLs
+- **Built-in browser layer** with pinned URLs and switchable profiles (separate logins and cookies)
+- **Resume button** for Claude, Cursor Agent and Antigravity sessions, with a setting for the permission mode
+- **Per-agent characters** for Claude, Antigravity and Cursor Agent
 - **Port forwarding** and automatic detection of listening ports
 - **Saved workspaces**, session history and resume on launch
 - **Chrome-style tab dragging** between windows

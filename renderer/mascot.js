@@ -122,6 +122,38 @@ function mascot(state = 'idle', pick = '', id = '') {
     ${sleeping ? '<g class="zz"><text class="z1" x="29" y="10" font-size="6" font-weight="800" fill="#9aa3b2" shape-rendering="auto">z</text><text class="z2" x="33" y="5" font-size="4.6" font-weight="800" fill="#9aa3b2" shape-rendering="auto">z</text></g>' : ''}
   </svg>`;
 }
-window.mascot = (state, pick, id) => mascot(state, pick, id);
+// ---- characters for other coding agents: Antigravity (floating astronaut) and Cursor Agent (cube bot with a pointer arrow)
+function agentMascot(state, kind) {
+  const dead = state === 'dead';
+  const cc = (s) => { const n = (20 - s.length) / 2; return '.'.repeat(n) + s + '.'.repeat(n); };
+  const px = (x, y, c, extra = '') => `<rect x="${x * 2}" y="${y * 2}" width="2" height="2" fill="${c}"${extra}/>`;
+  const paint = (rows, pal) => rows.map((r, y) => [...r].map((k, x) => (k === '.' || !pal[k] ? '' : px(x, y, pal[k]))).join('')).join('');
+  const X3 = (x, y, c) => px(x, y, c) + px(x + 2, y, c) + px(x + 1, y + 1, c) + px(x, y + 2, c) + px(x + 2, y + 2, c);
+  if (kind === 'ag') {
+    let rows = [cc(''), cc('HHHHHHHH'), cc('HHhhhhhhhhHH'), cc('Hhhhhhhhhhhhhh'), cc('HhvvvvvvvvvvhH'), cc('HhvveevveevvhH'), cc('HhvveevveevvhH'), cc('HhvvvvvvvvvvhH'),
+      cc('HHhhhhhhhhHH'), cc('kkkkkkkkkk'), cc('BBbbbbbbbbBB'), cc('BbbbwwwwbbbB'), cc('BBbbbbbbbbBB'), cc('BB......BB'), cc('B........B')];
+    if (dead) rows = rows.map((r) => r.replace(/e/g, 'v'));
+    const pal = { H: '#4f7ee0', h: '#9bbcff', v: '#171c38', e: '#7ff0ff', k: '#ff8fc4', B: '#5546c8', b: '#7c6cf0', w: '#e9e6ff' };
+    const peb = px(2, 3, '#ff8fc4') + px(17, 5, '#7ff0ff') + px(3, 11, '#7ff0ff') + px(16, 13, '#ff8fc4') + px(1, 8, '#9bbcff');
+    return `<svg class="mc mc-${state} mc-ag" viewBox="0 0 40 40" shape-rendering="crispEdges" aria-hidden="true">
+      <rect class="shadow" x="10" y="34" width="20" height="2" fill="#000" opacity=".22"/>
+      <g class="wob">${paint(rows, pal)}${dead ? X3(6, 4, '#7ff0ff') + X3(11, 4, '#7ff0ff') : ''}<g class="peb">${peb}</g></g>
+      ${state === 'work' ? '<g class="sparks"><rect class="sp a" x="2" y="30" width="2" height="2" fill="#7ff0ff"/><rect class="sp b" x="35" y="28" width="2" height="2" fill="#ff8fc4"/></g>' : ''}
+    </svg>`;
+  }
+  let rows = [cc(''), cc(''), cc(''), cc(''), cc(''), cc('tttttttttttttt'), cc('tttttttttttttt'), cc('mmdddddddddddd'), cc('mmddwwddddwwdd'), cc('mmddwwddddwwdd'),
+    cc('mmdddddddddddd'), cc('mmddddwwwwdddd'), cc('mmdddddddddddd'), cc('mmmmmmmmmmmmmm'), cc('dd......dd')];
+  if (dead) { rows[8] = rows[8].replace(/w/g, 'd'); rows[9] = rows[9].replace(/w/g, 'd'); }
+  const pal = { t: '#d9dce3', m: '#4a4f5e', d: '#2b2f3a', w: '#ffffff' };
+  const arrow = ['O....', 'OO...', 'OOO..', 'OOOO.', 'OO.OO', 'O..OO'];
+  const ar = arrow.map((r, y) => [...r].map((k, x) => (k === 'O' ? px(9 + x, y, '#f54e00') : '')).join('')).join('');
+  const caret = [8, 9, 10, 11].map((y) => px(18, y, '#f54e00')).join('');
+  return `<svg class="mc mc-${state} mc-cu" viewBox="0 0 40 40" shape-rendering="crispEdges" aria-hidden="true">
+    <rect class="shadow" x="6" y="31" width="26" height="2" fill="#000" opacity=".22"/>
+    <g class="wob">${paint(rows, pal)}${dead ? X3(6, 8, '#ffffff') + X3(12, 8, '#ffffff') : ''}<g class="arrow">${ar}</g><g class="caret">${caret}</g></g>
+    ${state === 'work' ? '<g class="sparks"><rect class="sp a" x="2" y="12" width="2" height="2" fill="#f54e00"/><rect class="sp b" x="35" y="20" width="2" height="2" fill="#9a8cff"/></g>' : ''}
+  </svg>`;
+}
+window.mascot = (state, pick, id, kind) => (kind === 'ag' || kind === 'cursor' ? agentMascot(state, kind === 'ag' ? 'ag' : 'cu') : mascot(state, pick, id));
 window.MASCOT = { count: POOL.length, pool: POOL, spec, poolIndex, nameOf, hats: HAT_IDS.length, hatFor: (id, pick) => pick || 'c' + poolIndex(id, pick) };
 })();

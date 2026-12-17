@@ -143,8 +143,11 @@ setInterval(() => {
     let name = '';
     try { name = rec.p.process || ''; } catch {}
     const wasFg = rec.fg;
-    rec.fg = /claude/i.test(name) || /claude/i.test(rec.title) || BRAILLE.test(rec.title) || /^[✳✻✽✶]/.test(rec.title);
-    if (name !== rec.proc) { rec.proc = name; sendInfo(rec); }
+    const prevAgent = rec.agent;
+    const ag = agentOf(name);
+    rec.agent = ag ? ag.kind : ''; if (ag) rec.agentBin = ag.bin;
+    rec.fg = !!ag || /claude/i.test(name) || /claude/i.test(rec.title) || BRAILLE.test(rec.title) || /^[✳✻✽✶]/.test(rec.title);
+    if (name !== rec.proc || prevAgent !== rec.agent) { rec.proc = name; sendInfo(rec); }
     if (wasFg && !rec.fg) {
       if (rec.st === 'working') setState(rec, 'done');
       rec.spinner = false;
@@ -156,8 +159,16 @@ setInterval(() => {
   }
 }, 500);
 
+// other coding agents, recognised by the name of the foreground process
+function agentOf(name) {
+  if (/^(cursor-agent|agent)$/i.test(name)) return { kind: 'cursor', bin: name.toLowerCase() };
+  let custom = '';
+  try { custom = path.basename(String((features.getSettings().resume || {}).agCmd || '').trim().split(/\s+/)[0] || ''); } catch {}
+  if (/^(agy|antigravity|antigravity-cli)$/i.test(name) || (custom && name === custom)) return { kind: 'ag', bin: name };
+  return null;
+}
 function sendInfo(rec) {
-  send(rec.owner, 'tab:info', { id: rec.id, proc: rec.proc, cwd: rec.cwd, claude: rec.fg, kube: rec.kube, cName: rec.cName, cId: rec.cId, cFlags: rec.cFlags });
+  send(rec.owner, 'tab:info', { agent: rec.agent || '', agentBin: rec.agentBin || '', id: rec.id, proc: rec.proc, cwd: rec.cwd, claude: rec.fg, kube: rec.kube, cName: rec.cName, cId: rec.cId, cFlags: rec.cFlags });
 }
 
 // ---------------------------------------------------------------- Claude session names
