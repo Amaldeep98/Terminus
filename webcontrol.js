@@ -109,7 +109,8 @@ module.exports = ({ ipcMain, BrowserWindow, webContents, DATA, BIN, getSettings 
     const req = crypto.randomUUID();
     const id = await new Promise((resolve, reject) => {
       waiting.set(req, resolve); setTimeout(() => reject(new Error('The browser tab did not open in time.')), 10000);
-      win.webContents.send('webctl:open', req, url, args.profile || 'Agent');
+      const s = getSettings(), prof = args.profile !== undefined ? args.profile : (s.agentProfile === undefined ? 'Agent' : s.agentProfile);
+      win.webContents.send('webctl:open', req, url, /^default$/i.test(prof) ? '' : prof);
     }).finally(() => waiting.delete(req));
     if (!tabs.get(id) || !tabs.get(id).wc) await new Promise((r) => { waiting.set('reg:' + id, r); setTimeout(r, 6000); });
     waiting.delete('reg:' + id);
