@@ -423,3 +423,4 @@ body.dragging webview{pointer-events:none}
 .mc-dead .wob{animation:none!important}
 .bprof{font-size:11px;max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 8px;border-radius:10px;border:1px solid var(--line,#444);background:transparent;color:inherit;cursor:pointer}
 .bprof:hover{background:rgba(127,127,127,.18)}
+.bprof{flex:0 0 auto;max-width:72px}

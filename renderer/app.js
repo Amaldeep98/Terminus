@@ -320,8 +320,12 @@ function placeWebs() {
   const stage = $('#stage');
   tabs.forEach((t) => {
     if (!isBrowser(t)) return;
+    let slot;
     if (S.web === t.id && stage) {
       const r = stage.getBoundingClientRect();
+      Object.assign(t.host.style, { visibility: 'visible', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    } else if (!S.web && (slot = document.querySelector(`.pane[data-id="${t.id}"] .webslot`))) { // a browser sitting in a split pane
+      const r = slot.getBoundingClientRect();
       Object.assign(t.host.style, { visibility: 'visible', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
     } else Object.assign(t.host.style, { visibility: 'hidden', left: '-20000px', top: '0', width: '800px', height: '600px' }); // still running, just not shown
   });
@@ -434,6 +438,15 @@ function visible(id) { const g = activeGroup(); return !!g && g.panes.includes(i
 // ------------------------------------------------------------------ split / unsplit
 async function split(dir) {
   const g = activeGroup();
+  const web = S.web && tabs.get(S.web);
+  if (g && web && isBrowser(web)) { // a browser is open: put it beside the terminal that was active, instead of opening a new terminal
+    if (!g.panes.length && g.tabs.length) g.panes = [g.tabs.find((id) => !isBrowser(tabs.get(id))) || g.tabs[0]];
+    if (g.panes.length >= 4) return;
+    if (g.panes.length === 1 || !g.panes.includes(web.id)) g.dir = dir;
+    S.web = null;
+    addPane(web.id);
+    return;
+  }
   if (g && g.panes.length < 4) await newTab(g, { split: dir, inherit: true });
 }
 function unsplit(id) {
@@ -466,11 +479,12 @@ function moveToGroup(id, gid, quiet) {
 
 // ------------------------------------------------------------------ render
 let lastActive = null;
-function fixPanes(g) { // browsers never live in the terminal panes
+function fixPanes(g) { // a pane is a terminal, or a browser that was split in beside one
+  const ok = (id) => { const t = tabs.get(id); return t && g.tabs.includes(id) && (!isBrowser(t) || g.panes.length > 1); };
+  g.panes = g.panes.filter(ok);
   const term = (id) => { const t = tabs.get(id); return t && !isBrowser(t); };
-  g.panes = g.panes.filter(term);
-  if (!g.panes.length) { const f = g.tabs.find(term); if (f) g.panes = [f]; }
-  if (!term(g.focus) || !g.tabs.includes(g.focus)) g.focus = g.panes[0] || null;
+  if (!g.panes.some(term)) { const f = g.tabs.find(term); g.panes = f ? [f] : []; }
+  if (!g.panes.includes(g.focus)) g.focus = g.panes.find(term) || g.panes[0] || null;
 }
 function render() {
   S.groups.forEach(fixPanes);
