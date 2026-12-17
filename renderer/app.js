@@ -1037,6 +1037,51 @@ async function moreMenu() {
   else if (r === 'data') api.send('fs:open', home + '/.terminus');
 }
 
+
+// ------------------------------------------------------------------ logins: saved commands (AWS SSO, Pinniped, ...) run in a hidden terminal
+const loginRuns = new Map(); // run id -> { name, out, el }
+const stripAnsi = (s) => s.replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '').replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '').replace(/\r\n/g, '\n').replace(/\r(?!\n)/g, '\n');
+function loginBtnState(cls) { const b = $('#loginBtn'); b.classList.remove('busy', 'ok', 'bad'); if (cls) b.classList.add(cls); }
+async function loginMenu() {
+  const list = settings.logins || [];
+  const r = await api.invoke('ctx', [
+    ...(list.length ? list.map((l, i) => ({ label: l.name || l.cmd, id: 'r:' + i })) : [{ label: 'No logins saved yet', enabled: false }]),
+    { type: 'separator' }, { label: 'Manage logins…', id: 'manage' }]);
+  if (r === 'manage') itz.emit('settings-open', 'logins');
+  else if (r && r.startsWith('r:')) runLogin(+r.slice(2));
+}
+async function runLogin(i) {
+  const res = await api.invoke('login:run', i);
+  if (!res || !res.ok) { itz.toast('Could not start that login'); return; }
+  const el = document.createElement('div');
+  el.className = 'loginpanel';
+  el.innerHTML = `<div class="lh"><b></b><span class="ls">running…</span><button class="lx" title="Close">✕</button></div><pre></pre><form class="lin"><input placeholder="Type here if it asks for something, then Enter" spellcheck="false" autocomplete="off"></form>`;
+  el.querySelector('b').textContent = res.name || 'Login';
+  document.body.appendChild(el);
+  const run = { name: res.name, out: '', el, done: false };
+  loginRuns.set(res.id, run);
+  loginBtnState('busy');
+  const pre = el.querySelector('pre');
+  el.querySelector('.lx').onclick = () => { if (!run.done) api.send('login:kill', res.id); el.remove(); loginRuns.delete(res.id); };
+  el.querySelector('form').onsubmit = (e) => { e.preventDefault(); const inp = el.querySelector('input'); api.send('login:in', res.id, inp.value + '\r'); inp.value = ''; };
+  el.querySelector('input').addEventListener('keydown', (e) => e.stopPropagation());
+  run.draw = () => { pre.textContent = stripAnsi(run.out).slice(-6000); pre.scrollTop = pre.scrollHeight; };
+}
+api.on('login:out', (id, d) => { const r = loginRuns.get(id); if (r) { r.out += d; if (r.out.length > 60000) r.out = r.out.slice(-60000); r.draw(); } });
+api.on('login:exit', (id, code) => {
+  const r = loginRuns.get(id); if (!r) return;
+  r.done = true;
+  const ok = code === 0;
+  r.el.classList.add(ok ? 'ok' : 'bad');
+  r.el.querySelector('.ls').textContent = ok ? 'done ✓' : `failed (exit ${code})`;
+  r.el.querySelector('form').style.display = 'none';
+  loginBtnState(ok ? 'ok' : 'bad');
+  setTimeout(() => { if (![...loginRuns.values()].some((x) => !x.done)) loginBtnState(''); }, 5000);
+  if (ok) setTimeout(() => { r.el.remove(); loginRuns.delete(id); }, 3500);
+});
+$('#loginBtn').onclick = loginMenu;
+itz.runLogin = runLogin;
+
 // ------------------------------------------------------------------ cross-window moves
 function meta(id) {
   const t = tabs.get(id);

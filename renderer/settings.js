@@ -29,7 +29,7 @@ function open(section) {
   if (m) { m.close(); }
   const body = el('<div class="settings"><nav></nav><div class="spane"></div></div>');
   const nav = body.querySelector('nav'), pane = body.querySelector('.spane');
-  const sections = { appearance: ['Appearance', appearance], features: ['Features', features], sessions: ['Sessions', sessions], updates: ['Updates', updates], commands: ['Commands', commands], pins: ['Pinned URLs', pins], browser: ['Browser profiles', browserProfiles] };
+  const sections = { appearance: ['Appearance', appearance], features: ['Features', features], sessions: ['Sessions', sessions], updates: ['Updates', updates], commands: ['Commands', commands], pins: ['Pinned URLs', pins], browser: ['Browser profiles', browserProfiles], logins: ['Logins', loginsPane] };
   let cur = section && sections[section] ? section : 'appearance';
   const show = (k) => {
     cur = k; pane.innerHTML = ''; pane.appendChild(sections[k][1]());
@@ -223,6 +223,31 @@ function commands() {
     itz.setSettings({ commands: [...(itz.settings.commands || []), { cat: root.querySelector('#ccat').value.trim() || 'Custom', title: root.querySelector('#ctitle').value.trim() || cmd.split(' ').slice(0, 2).join(' '), cmd, desc: root.querySelector('#cdesc').value.trim() }] });
     ['#ccat', '#ctitle', '#ccmd', '#cdesc'].forEach((s) => { root.querySelector(s).value = ''; });
     draw();
+  };
+  draw();
+  return root;
+}
+
+// ---------------------------------------------------------------- saved login commands
+function loginsPane() {
+  const root = el(`<div><h3>Logins</h3><p class="muted">Commands you run to sign in, such as your AWS SSO or Pinniped login. They appear in the login button at the top right. Pick one and it runs in the background; if it needs you to type something, a small box appears. If you already have a shortcut for it in your shell, type that shortcut as the command.</p>
+    <div class="form"><input id="lname" maxlength="40" placeholder="Nickname (e.g. AWS prod)"><input id="lcmd" class="wide" maxlength="500" placeholder="Command (e.g. aws sso login --profile prod)"><button class="btn" id="ladd">Add</button></div><div class="clist"></div></div>`);
+  const draw = () => {
+    const l = root.querySelector('.clist'); l.innerHTML = '';
+    const list = itz.settings.logins || [];
+    if (!list.length) l.innerHTML = '<div class="muted">No logins yet.</div>';
+    list.forEach((x, i) => {
+      const r = el(`<div class="crow"><div><b>${esc(x.name)}</b><div class="mono">${esc(x.cmd)}</div></div><span><button class="btn ghost sm" data-a="run">Run</button><button class="ibtn" data-a="del" title="Remove">✕</button></span></div>`);
+      r.querySelector('[data-a=run]').onclick = () => { m && m.close(); itz.runLogin(i); };
+      r.querySelector('[data-a=del]').onclick = () => { itz.setSettings({ logins: list.filter((_, j) => j !== i) }); draw(); };
+      l.appendChild(r);
+    });
+  };
+  root.querySelector('#ladd').onclick = () => {
+    const cmd = root.querySelector('#lcmd').value.trim(), name = root.querySelector('#lname').value.trim() || cmd.split(/\s+/).slice(0, 3).join(' ');
+    if (!cmd) return;
+    itz.setSettings({ logins: [...(itz.settings.logins || []), { name, cmd }] });
+    root.querySelector('#lname').value = ''; root.querySelector('#lcmd').value = ''; draw();
   };
   draw();
   return root;

@@ -50,6 +50,7 @@ let quitting = false;
 const changes = require('./changes')({ ipcMain });
 const features = require('./features')({ changes, ipcMain, BrowserWindow, shell, app, wins, ready, DATA, HOME, ptyPids: () => [...ptys.values()].map((r) => [r.p.pid, r.id]) });
 const webctl = require('./webcontrol')({ ipcMain, BrowserWindow, webContents: require('electron').webContents, DATA, BIN, getSettings: () => features.getSettings() });
+const logins = require('./logins')({ ipcMain, pty, BIN, HOME, getSettings: () => features.getSettings() });
 require('./integrations')({ ipcMain, BrowserWindow, dialog, BIN, HOME, getSettings: () => features.getSettings(), patchSettings: (p) => features.patchSettings(p) });
 
 function send(winId, ch, ...args) {
@@ -394,7 +395,7 @@ ipcMain.on('notify', (e, { title, body, tab }) => {
   n.show();
 });
 // ---- per-terminal variables (values never leave the main process except into the terminal's own environment)
-app.on('will-quit', () => { vault.sweep(); webctl.stop(); });
+app.on('will-quit', () => { vault.sweep(); webctl.stop(); logins.killAll(); });
 ipcMain.handle('vault:list', (e, vid) => ({ keys: vault.keys(vid) }));
 ipcMain.handle('vault:set', (e, { vid, key, value }) => vault.set(vid, key, value));
 ipcMain.handle('vault:del', (e, { vid, key }) => vault.del(vid, key));
