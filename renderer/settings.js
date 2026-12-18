@@ -167,6 +167,10 @@ function sessions() {
   rcard.querySelector('#agCmd').onchange = (e) => { const v = e.target.value.trim(); if (v && !/^[A-Za-z0-9._\/~-]+( [A-Za-z0-9._\/=:-]+)*$/.test(v)) { e.target.value = ''; return; } itz.setSettings({ resume: { ...(itz.settings.resume || {}), agCmd: v } }); };
   root.appendChild(rcard);
 
+  const sshc = el(`<label class="frow2"><span><b>Reconnect button for dropped SSH sessions</b><small>When an SSH connection drops, a ↻ Reconnect button appears in that terminal and takes you back to the same folder. To learn the folder, Terminus types one short line into the remote shell at its first prompt (bash and zsh). Turn off to stop that; Reconnect then logs in to the same server but starts in your home folder unless the server already reports its folder.</small></span><span class="switch"><input type="checkbox" ${S.sshTrack !== false ? 'checked' : ''}><i></i></span></label>`);
+  sshc.querySelector('input').onchange = (e) => itz.setSettings({ sshTrack: e.target.checked });
+  root.appendChild(sshc);
+
   const ak = S.autoKill || { enabled: false, minutes: 60 };
   const kill = el(`<div class="akcard"><label class="frow2"><span><b>Auto-stop idle Claude sessions</b><small>Sends Ctrl+C to Claude when a terminal has had no typing, output or selection for this long, so forgotten Claude sessions don't pile up and slow your Mac. <span style="color:var(--text)">The terminal stays open</span> — only Claude exits, and a Claude that is working is never touched. Bring one back from the tab’s right-click menu → Resume Claude session.</small></span><span class="switch"><input type="checkbox" id="akOn" ${ak.enabled ? 'checked' : ''}><i></i></span></label>
     <div class="akmin">Stop after <input id="akMin" type="number" min="1" max="1440" value="${ak.minutes}"> minutes idle</div></div>`);
@@ -259,6 +263,7 @@ function browserProfiles() {
   const root = el(`<div><h3>Browser profiles</h3><p class="muted">The built-in browser has its own storage, separate from Chrome. Each profile keeps its own logins and cookies. Switch from the profile button in a browser tab’s toolbar.</p>
     <div class="form"><input id="bpname" maxlength="24" placeholder="Profile name (e.g. Work)"><button class="btn" id="bpadd">Add</button></div><div class="clist"></div>
     <h3>Agent control</h3><label class="frow2"><span><b>Let coding agents use the browser</b><small>Claude, Cursor Agent and others can run <code>terminus-browser help</code> in any Terminus terminal, then open pages and click, type and scroll in a browser tab. You see a pointer and a banner on that tab, and can press Stop at any time. Agents only touch tabs they open themselves or tabs you share with the robot button.</small></span><span class="switch"><input type="checkbox" id="agb"><i></i></span></label>
+    <label class="frow2"><span><b>Show the browser beside the terminal</b><small>When an agent opens a page, split the window: the terminal stays on the left and the browser appears on the right.</small></span><span class="switch"><input type="checkbox" id="ags"><i></i></span></label>
     <label class="frow2"><span><b>Browser profile agents open pages in</b><small>“Agent” keeps agent browsing separate from your own logins. Choose Default to let agents use the sites you are already signed in to.</small></span><select id="agprof"></select></label>
     <div class="form"><button class="btn" id="agcopy">Copy a one-line instruction for an agent</button></div>
     <p class="muted">Install the browser tools into an agent so it finds them on its own. This adds one entry, <code>terminus-browser</code>, to that agent’s settings.</p><div class="clist" id="aglist"></div></div>`);
@@ -277,6 +282,8 @@ function browserProfiles() {
   };
   drawAg();
   root.querySelector('#agb').checked = itz.settings.agentBrowser !== false;
+  root.querySelector('#ags').checked = itz.settings.agentSplit !== false;
+  root.querySelector('#ags').onchange = (e) => itz.setSettings({ agentSplit: e.target.checked });
   root.querySelector('#agb').onchange = (e) => itz.setSettings({ agentBrowser: e.target.checked });
   root.querySelector('#agcopy').onclick = () => { itz.copy ? itz.copy(TXT) : navigator.clipboard.writeText(TXT); };
   const draw = () => {

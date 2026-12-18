@@ -1,0 +1,145 @@
+'use strict';
+// SSH sessions that drop: remember where the user was, offer a Reconnect button, and afterwards offer to resume Claude on that machine.
+//
+// What we know about a session comes from three places, all things the terminal already shows us:
+//  - the foreground process name ("ssh") and, once, that process's command line (`ps`)
+//  - the window title and OSC 7 "current folder" messages the remote shell sends, to learn the remote folder
+//  - the last lines ssh printed when it ended, to tell a dropped connection from a normal logout
+// The text that gets typed back into the terminal is always built here from validated pieces, never taken from the page.
+const { execFile } = require('child_process');
+
+const SAFE = /^[A-Za-z0-9@%+=:.,\/~_\[\]-]+$/; // one ssh argument with no shell characters in it
+const VAL = new Set('bcDEeFIiJLlmOopQRSWwB'.split('')); // ssh options that take a value
+const ANSI = /\x1b\[[0-9;?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-B]|\r/g;
+const DROP = /client_loop: send disconnect|packet_write_wait|Broken pipe|Connection reset by|Connection timed out|Timeout, server not responding|closed by remote host|Operation timed out|Network is down|No route to host|Software caused connection abort/i;
+const FLAG_RE = /^(--dangerously-skip-permissions|--permission-mode (acceptEdits|plan|bypassPermissions|default|auto|dontAsk))?$/;
+const SHELL_RE = /^-?(zsh|bash|fish|sh|dash|ksh)$/;
+const UP = 8000; // a connection that lasted this long counts as a real session
+
+const sq = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+const okDir = (p) => typeof p === 'string' && p.length > 0 && p.length < 400 && /^[~\/]/.test(p) && !/[\x00-\x1f\x7f]/.test(p);
+const dirExpr = (p) => (p === '~' ? '~' : p.startsWith('~/') ? '~/' + sq(p.slice(2)) : sq(p));
+
+// Tells the remote shell to report its folder after every prompt. Typed once, with a leading space so it stays out of history.
+const HOOK = ' __d(){ printf \'\\e]7;file://h%s\\a\' "$PWD";};[ -n "$ZSH_VERSION" ]&&precmd_functions+=(__d)||PROMPT_COMMAND="__d;$PROMPT_COMMAND";__d';
+
+function parse(toks) { // -> { host, interactive }
+  let i = 0, plain = true;
+  for (; i < toks.length; i++) {
+    const t = toks[i];
+    if (t === '--') { i++; break; }
+    if (t[0] !== '-' || t === '-') break;
+    for (let k = 1; k < t.length; k++) {
+      const c = t[k];
+      if ('NfWO'.includes(c)) plain = false;
+      if (VAL.has(c)) { if (k === t.length - 1) i++; break; }
+    }
+  }
+  const host = toks[i] || '';
+  return { host, interactive: plain && !!host && toks.length === i + 1 };
+}
+
+module.exports = function ssh({ ipcMain, ptys, send, getSettings }) {
+  const proc = (rec) => { try { return rec.p.process || ''; } catch { return ''; } };
+  const tailOf = (rec) => String(rec.buf || '').slice(-1500).replace(ANSI, ''); // the terminal's recent output, plain text
+  const emit = (rec, state) => {
+    const l = rec.sshLost, s = rec.ssh;
+    send(rec.owner, 'tab:ssh', { id: rec.id, state, host: (l && l.host) || (s && s.host) || '', dir: (l && l.dir) || '' });
+  };
+
+  function fetchArgs(rec) {
+    const s = rec.ssh;
+    execFile('/bin/ps', ['-A', '-o', 'pid=,ppid=,args='], { maxBuffer: 8e6 }, (err, out) => {
+      if (err || !rec.ssh || rec.ssh !== s) return;
+      for (const line of out.split('\n')) {
+        const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+        if (!m || +m[2] !== rec.p.pid) continue;
+        const toks = m[3].trim().split(/\s+/);
+        if (!/(^|\/)ssh$/.test(toks[0])) continue;
+        const rest = toks.slice(1);
+        if (!rest.length || !rest.every((t) => SAFE.test(t))) { s.args = null; return; }
+        const p = parse(rest);
+        s.args = rest; s.host = p.host; s.interactive = p.interactive;
+        return;
+      }
+      s.args = null;
+    });
+  }
+
+  function command(l) {
+    const a = l.args.join(' ');
+    if (!l.interactive || !okDir(l.dir)) return 'ssh ' + a;
+    // start the same login shell, already in the folder the user was in
+    return `ssh -t ${a} ${sq(`cd ${dirExpr(l.dir)} 2>/dev/null; exec "\${SHELL:-/bin/sh}" -l`)}`;
+  }
+
+  const promptLike = (tail) => {
+    const last = tail.slice(tail.lastIndexOf('\n') + 1);
+    return /[$#%>] ?$/.test(last) && !/(pass(word|phrase)|verification|code|\(yes\/no[^)]*\)\?)[^\n]*$/i.test(last);
+  };
+
+  function ended(rec, now) {
+    const s = rec.ssh;
+    rec.sshEnding = true;
+    setTimeout(() => { // give the last lines of output a moment to arrive
+      rec.sshEnding = false; rec.ssh = null;
+      const dur = now - s.start, tail = tailOf(rec);
+      if (s.args && s.host && dur > UP && DROP.test(tail)) {
+        rec.sshLost = { args: s.args, interactive: s.interactive, host: s.host, dir: s.rdir || s.dir0, claude: !!s.claude };
+        emit(rec, 'lost');
+      } else if (rec.sshLost && s.retry && dur <= UP) emit(rec, 'lost'); // the reconnect itself failed: keep the button
+    }, 400);
+  }
+
+  const api = {
+    // every chunk of output, while ssh is running
+    data(rec, d) {
+      const s = rec.ssh; if (!s) return;
+      const re = /\x1b\]7;file:\/\/[^\/\x07\x1b]*(\/[^\x07\x1b]*)(?:\x07|\x1b\\)/g;
+      let m, p; while ((m = re.exec(d))) p = m[1];
+      if (p) { try { p = decodeURIComponent(p); } catch {} if (okDir(p)) { s.rdir = p; s.osc = true; } }
+    },
+    // every window-title change
+    title(rec, t) {
+      const s = rec.ssh; if (!s) return;
+      if (/^[⠀-⣿]/.test(t) || /^[✳✻✽✶]/.test(t)) { s.claude = true; return; }
+      if (t) s.claude = false;
+      const m = /^[^\s@]+@[^\s:]+:\s?([~\/].*)$/.exec(t); // "user@host: ~/folder", set by many default prompts
+      if (m && !s.osc && okDir(m[1])) s.rdir = m[1];
+    },
+    // every half second, for every terminal
+    tick(rec, now) {
+      const name = proc(rec);
+      if (name === 'ssh') {
+        if (!rec.ssh && !rec.sshEnding) {
+          const l = rec.sshLost; // a reconnect we started carries the original arguments (its own command line has the folder command added)
+          rec.ssh = { start: now, args: l ? l.args : undefined, host: l ? l.host : '', interactive: l ? l.interactive : false, rdir: '', dir0: l ? l.dir : '', osc: false, claude: false, hooked: false, retry: !!l };
+          if (!l) fetchArgs(rec);
+        }
+        const s = rec.ssh; if (!s) return;
+        if (rec.sshLost && now - s.start > UP) { // the reconnect held
+          const claude = rec.sshLost.claude; rec.sshLost = null;
+          if (claude) emit(rec, 'claude');
+        }
+        if (!s.hooked && s.interactive && !s.rdir && getSettings().sshTrack !== false && now - s.start > 2500 && now - rec.lastIO > 900 && !s.claude && promptLike(tailOf(rec))) {
+          s.hooked = true; rec.p.write(HOOK + '\r'); // remember the remote folder from here on
+        }
+      } else if (rec.ssh && !rec.sshEnding) ended(rec, now);
+    },
+  };
+
+  ipcMain.on('ssh:reconnect', (e, id) => {
+    const rec = ptys.get(id), l = rec && rec.sshLost;
+    if (!l || !SHELL_RE.test(proc(rec))) return;
+    rec.p.write(command(l) + '\r');
+  });
+  ipcMain.on('ssh:dismiss', (e, id) => { const rec = ptys.get(id); if (rec) rec.sshLost = null; });
+  ipcMain.on('ssh:claude', (e, id, flags) => { // only into a live ssh session, never into the local shell
+    const rec = ptys.get(id);
+    if (!rec || proc(rec) !== 'ssh') return;
+    const f = typeof flags === 'string' && FLAG_RE.test(flags) ? flags : '';
+    rec.p.write(`claude ${f ? f + ' ' : ''}--continue\r`);
+  });
+  api.command = command; api.parse = parse; // for tests
+  return api;
+};

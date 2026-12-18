@@ -396,12 +396,12 @@ body.dragging webview{pointer-events:none}
 
 /* resume-Claude button inside a terminal */
 .term-host{position:relative}
-.rbar{position:absolute;top:10px;right:18px;z-index:6;display:flex;align-items:stretch;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;box-shadow:0 8px 24px rgba(0,0,0,.45);overflow:hidden;font-size:12px}
-.rbar button{border:0;background:transparent;color:var(--text);padding:6px 10px;cursor:pointer}
-.rbar button:hover{background:var(--bg4)}
-.rbar .rgo{font-weight:600;color:var(--accent,#8b7cff);max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rbar .rgo.warn{color:#e3b341}
-.rbar .rmore,.rbar .rx{border-left:1px solid var(--line2);color:var(--mute);padding:6px 8px}
+.rbar,.sbar{position:absolute;top:10px;right:18px;z-index:6;display:flex;align-items:stretch;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;box-shadow:0 8px 24px rgba(0,0,0,.45);overflow:hidden;font-size:12px}
+.rbar button,.sbar button{border:0;background:transparent;color:var(--text);padding:6px 10px;cursor:pointer}
+.rbar button:hover,.sbar button:hover{background:var(--bg4)}
+.rbar .rgo,.sbar .rgo{font-weight:600;color:var(--accent,#8b7cff);max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rbar .rgo.warn,.sbar .rgo.warn{color:#e3b341}
+.rbar .rmore,.rbar .rx,.sbar .rmore,.sbar .rx{border-left:1px solid var(--line2);color:var(--mute);padding:6px 8px}
 
 /* Claude session ended / killed: x x eyes, slumped, completely still */
 .mc-dead *{animation:none!important}
@@ -442,3 +442,24 @@ body.dragging webview{pointer-events:none}
 .loginpanel .lx{background:none;border:0;color:inherit;cursor:pointer;opacity:.7}
 .loginpanel pre{margin:0;padding:8px 10px;overflow:auto;flex:1;white-space:pre-wrap;word-break:break-word;font-family:var(--mono,monospace);min-height:60px;max-height:34vh}
 .loginpanel .lin input{width:100%;box-sizing:border-box;border:0;border-top:1px solid rgba(127,127,127,.25);background:transparent;color:inherit;padding:8px 10px;font:inherit;outline:none}
+
+.item .nbtn{display:none;align-items:center;border:0;background:transparent;color:var(--mute);height:20px;padding:0 4px;border-radius:6px;cursor:pointer}
+.item:hover .nbtn,.item .nbtn.has{display:inline-flex}
+.item .nbtn.has{color:#e8b339}
+.item .nbtn:hover{background:var(--ov2);color:var(--text)}
+.notepop{position:fixed;z-index:80;width:340px;background:var(--bg2);border:1px solid var(--line2);border-top:3px solid #e8b339;border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.5);font-size:12px;display:flex;flex-direction:column}
+.notepop .nh{display:flex;align-items:center;gap:8px;padding:9px 10px 4px}
+.notepop .nh small{color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px}
+.notepop .grow{flex:1}
+.notepop .nh button{border:0;background:transparent;color:var(--mute);cursor:pointer;border-radius:6px;padding:2px 6px;font-size:13px}
+.notepop .nh button:hover{background:var(--ov2);color:var(--text)}
+.notepop textarea,.notep textarea{flex:1;width:100%;box-sizing:border-box;min-height:180px;background:transparent;border:0;outline:0;resize:none;color:var(--text);font:13px/1.55 inherit;font-family:inherit;padding:6px 12px}
+.notepop textarea{height:200px;resize:vertical}
+.notepop .nf{padding:4px 12px 9px;color:var(--mute);font-size:11px}
+.notep{background:var(--bg2)}
+.notep .pbody{display:flex;padding:0}
+.notep textarea{height:100%}
+.gutter.static{pointer-events:none}
+
+.term-host:has(.sbar) .rbar{display:none}
+.notep .phead{display:flex}

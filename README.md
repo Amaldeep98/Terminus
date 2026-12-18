@@ -64,6 +64,10 @@ In Settings you choose whether it resumes normally, always with `--dangerously-s
 The arrow next to the button lets you pick either mode for a single resume.
 *Benefit: a restart costs you one click per session instead of rebuilding your context by hand.*
 
+**Reconnect dropped SSH sessions**
+If an SSH connection drops (Wi-Fi change, sleep, a server restart), a **Reconnect** button appears at the top right of that terminal, showing the server and the folder you were in. One click logs in again with the same options and lands in that folder. If Claude Code was running on the server, a **Resume Claude** button follows once you are back, and it runs `claude --continue` there. To learn the remote folder, Terminus types one short line into the remote bash or zsh shell at its first prompt; this can be switched off in Settings → Sessions.
+*Benefit: a network blip no longer means retyping the host, the `cd` and the resume command.*
+
 **Resume on launch, saved workspaces and history**
 Terminus offers to restore your previous windows, groups and folders when it starts. Older sessions stay in Settings, and you can save
 named workspaces.
@@ -95,10 +99,20 @@ Agents only control tabs they open themselves, or tabs you share with the robot 
 you choose another in Settings.
 *Benefit: agents can test your web app or fill in a form, and you can see and interrupt every step.*
 
+**The browser opens beside the terminal**
+When an agent opens a page, the window splits automatically: the terminal stays on the left and the browser appears on the right, and your keyboard stays in the terminal. This can be switched off in Settings → Browser profiles.
+*Benefit: you watch the agent work without switching views.*
+
 **One-click install into your agents**
 Settings → Browser profiles lists Claude Code, Cursor Agent and Antigravity. Press Install and Terminus adds one entry, `terminus-browser`,
 to that agent's settings. The first time an agent runs in a terminal without it, Terminus asks if you want it installed.
 *Benefit: you can say "use the Terminus browser" and the agent knows how.*
+
+### Notes beside your work
+
+**A note for every terminal**
+Click the note button on a session row to open a small note window, and write anything about that terminal. Click back on the terminal and the note tucks into its button, which stays highlighted while a note exists. Open it again to carry on, or expand it into a pane beside the terminal. Closing it never deletes it; only the delete button does. Notes are saved with your session and survive restarts.
+*Benefit: commands to remember, ticket numbers and to-dos stay with the terminal they belong to.*
 
 ### Sign in faster
 

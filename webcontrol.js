@@ -110,7 +110,7 @@ module.exports = ({ ipcMain, BrowserWindow, webContents, DATA, BIN, getSettings 
     const id = await new Promise((resolve, reject) => {
       waiting.set(req, resolve); setTimeout(() => reject(new Error('The browser tab did not open in time.')), 10000);
       const s = getSettings(), prof = args.profile !== undefined ? args.profile : (s.agentProfile === undefined ? 'Agent' : s.agentProfile);
-      win.webContents.send('webctl:open', req, url, /^default$/i.test(prof) ? '' : prof);
+      win.webContents.send('webctl:open', req, url, /^default$/i.test(prof) ? '' : prof, args.from || '');
     }).finally(() => waiting.delete(req));
     if (!tabs.get(id) || !tabs.get(id).wc) await new Promise((r) => { waiting.set('reg:' + id, r); setTimeout(r, 6000); });
     waiting.delete('reg:' + id);
@@ -244,7 +244,7 @@ Refs are only valid for the latest snapshot: after the page changes, run snapsho
         const given = Buffer.from(String(req.token || '')), want = Buffer.from(token);
         if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) return reply({ ok: false, error: 'not allowed' });
         if (getSettings().agentBrowser === false) return reply({ ok: false, error: 'Browser control is turned off in Terminus settings.' });
-        const name = String(req.cmd || ''), args = parse((req.args || []).map(String));
+        const name = String(req.cmd || ''), args = parse((req.args || []).map(String)); args.from = /^[\w-]{1,64}$/.test(String(req.from || '')) ? String(req.from) : ''; // the terminal the agent runs in
         try {
           if (!Object.prototype.hasOwnProperty.call(handlers, name)) throw new Error('Unknown command. Run `terminus-browser help`.');
           const out = name === 'fill' || name === 'type' ? await handlers.fill(args, name) : await handlers[name](args);

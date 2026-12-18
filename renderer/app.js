@@ -179,9 +179,46 @@ function resumeBar(t) {
   if (agent) { go.textContent = '↻ Resume ' + AGENT_NAMES[agent]; go.title = 'Runs: ' + cmd; }
   else { go.textContent = '↻ Resume Claude' + (t.cName ? ' · ' + t.cName.slice(0, 28) : ''); go.title = `Runs: claude ${f ? f + ' ' : ''}--resume ${t.cId}`; }
 }
+// Reconnect button for an ssh session that dropped, then the Resume Claude button once it is back (the text typed is built by the main process)
+api.on('tab:ssh', ({ id, state, host, dir }) => {
+  const t = tabs.get(id); if (!t || isBrowser(t)) return;
+  t.ssh = state === 'lost' || state === 'claude' ? { state, host: String(host || '').slice(0, 80), dir: String(dir || '').slice(0, 200) } : null;
+  sshBar(t);
+});
+function sshBar(t) {
+  if (!t || isBrowser(t) || !t.host) return;
+  const s = t.ssh;
+  let b = t.host.querySelector('.sbar');
+  if (!s) { b && b.remove(); return; }
+  if (!b) {
+    b = document.createElement('div'); b.className = 'sbar';
+    b.innerHTML = '<button class="rgo"></button><button class="rmore" title="Choose how to resume">▾</button><button class="rx" title="Hide">✕</button>';
+    t.host.appendChild(b);
+    b.querySelector('.rgo').onclick = () => {
+      const cur = t.ssh; if (!cur) return;
+      if (cur.state === 'lost') api.send('ssh:reconnect', t.id);
+      else api.send('ssh:claude', t.id, resumeMode() === 'danger' ? '--dangerously-skip-permissions' : '');
+      t.ssh = null; sshBar(t); focusTerm(t.id);
+    };
+    b.querySelector('.rx').onclick = () => { if (t.ssh && t.ssh.state === 'lost') api.send('ssh:dismiss', t.id); t.ssh = null; sshBar(t); };
+    b.querySelector('.rmore').onclick = async () => {
+      const r = await api.invoke('ctx', [{ label: 'Resume normally (without --dangerously-skip-permissions)', id: 'plain' }, { label: 'Resume with --dangerously-skip-permissions', id: 'danger' }]);
+      if (r === 'plain' || r === 'danger') { api.send('ssh:claude', t.id, r === 'danger' ? '--dangerously-skip-permissions' : ''); t.ssh = null; sshBar(t); focusTerm(t.id); }
+    };
+  }
+  const go = b.querySelector('.rgo');
+  b.querySelector('.rmore').style.display = s.state === 'claude' ? '' : 'none';
+  if (s.state === 'lost') {
+    go.textContent = '↻ Reconnect · ' + s.host + (s.dir ? ' · ' + s.dir : '');
+    go.title = 'The connection dropped. This logs in to ' + s.host + ' again' + (s.dir ? ' and goes back to ' + s.dir : '') + '.';
+  } else {
+    go.textContent = '↻ Resume Claude · ' + s.host;
+    go.title = 'Runs "claude --continue" on ' + s.host + ', in the folder you are in now.';
+  }
+}
 function baseTab(id, o) {
   return { id, kind: 'term', title: o.title || '', custom: !!o.custom, auto: '', proc: '', cwd: o.cwd || '', claude: false, kube: '',
-    work: o.work || 'idle', unseen: !!o.unseen, doneAt: 0, osc: o.osc || '', la: o.la || Date.now(), lastOsc: o.lastOsc || '', hat: o.hat || freshHat(), vid: o.vid || crypto.randomUUID(), nkeys: 0, cCwd: (o.claudeId || o.lastOsc) ? (o.cwd || '') : '', cName: o.claudeName || '', cFlags: validFlags(o.claudeFlags), lastWas: o.lastWas || '', lastAgent: o.agent || '', agentBin: o.agentBin || '', agent: '', cId: /^[0-9a-f-]{36}$/i.test(o.claudeId || '') ? o.claudeId : '' };
+    work: o.work || 'idle', unseen: !!o.unseen, doneAt: 0, osc: o.osc || '', la: o.la || Date.now(), lastOsc: o.lastOsc || '', hat: o.hat || freshHat(), vid: o.vid || crypto.randomUUID(), nkeys: 0, note: cleanNote(o.note), cCwd: (o.claudeId || o.lastOsc) ? (o.cwd || '') : '', cName: o.claudeName || '', cFlags: validFlags(o.claudeFlags), lastWas: o.lastWas || '', lastAgent: o.agent || '', agentBin: o.agentBin || '', agent: '', cId: /^[0-9a-f-]{36}$/i.test(o.claudeId || '') ? o.claudeId : '' };
 }
 
 function makeTab(id, o = {}) {
@@ -228,6 +265,7 @@ function normUrl(s) {
 }
 const SVG = {
   move: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h9M9 3l2.5 2.5L9 8M13.5 10.5h-9M7 8l-2.5 2.5L7 13"/></svg>',
+  note: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2.5h10v7.5l-3.5 3.5H3z"/><path d="M9.5 13.5V10H13"/></svg>',
   key: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.2" cy="10.8" r="2.7"/><path d="M7.2 8.8 13.5 2.5M11 5l2 2M9.2 6.8l1.5 1.5"/></svg>',
   pin: '<svg viewBox="0 0 16 16"><path d="M9.5 2.5l4 4-2 .5-2.5 2.5.5 3-1 1-2.5-2.5L3 13.5 2.5 13l3-2.5L3 8l1-1 3 .5L9.5 5z"/></svg>',
   ext: '<svg viewBox="0 0 16 16"><path d="M9 3h4v4M13 3L7.5 8.5M12 9v3.5a.5.5 0 01-.5.5h-8a.5.5 0 01-.5-.5v-8a.5.5 0 01.5-.5H7"/></svg>',
@@ -265,8 +303,8 @@ function agentReveal(id) {
   if (S.active === g.id && !S.web && g.panes.includes(id)) return; // already visible in a split
   S.active = g.id; showWeb(id);
 }
-api.on('webctl:open', (req, url, profile) => {
-  openBrowser(url, { profile: PROF_RE.test(profile || '') ? profile : '' }).then((tab) => { setAgent(tab, true); api.send('webctl:opened', req, tab.id); });
+api.on('webctl:open', (req, url, profile, from) => {
+  openBrowser(url, { profile: PROF_RE.test(profile || '') ? profile : '', beside: from }).then((tab) => { setAgent(tab, true); api.send('webctl:opened', req, tab.id); });
 });
 api.on('webctl:show', (id) => { const t = tabs.get(id); if (t && isBrowser(t)) agentReveal(id); });
 api.on('webctl:release', (id) => { const t = tabs.get(id); if (t && isBrowser(t) && t.agent) setAgent(t, false); });
@@ -372,9 +410,19 @@ async function openBrowser(url, o = {}) {
     const ex = [...tabs.values()].find((t) => isBrowser(t) && t.pinned && t.pinUrl === url);
     if (ex) return selectTab(ex.id);
   }
-  const g = activeGroup(), id = uid();
+  // an agent opened this from a terminal: put the browser to the right of that terminal and leave the keyboard where it was
+  const ft = o.beside && tabs.get(o.beside), fg = ft && !isBrowser(ft) && groupOf(o.beside);
+  const side = !!fg && settings.agentSplit !== false && (fg.panes.includes(o.beside) ? fg.panes.length : 1) < 4;
+  const g = side ? fg : activeGroup(), id = uid();
   const tab = makeBrowser(id, { url: url ? normUrl(url) : 'about:blank', pinned: !!o.pinned, pinUrl: o.pinned ? normUrl(url) : '', profile: o.profile || '' });
   g.tabs.push(id);
+  if (side) {
+    S.active = g.id; S.web = null;
+    if (!g.panes.includes(o.beside)) g.panes = [o.beside];
+    if (g.panes.length === 1) g.dir = 'h';
+    addPane(id); g.focus = o.beside; render(); focusTerm(o.beside); save();
+    return tab;
+  }
   showWeb(id);
   if (o.pinned) tab.lock();
   if (!url) requestAnimationFrame(() => tab.input.focus());
@@ -468,6 +516,60 @@ function clearUnseen(id) {
   if (t && t.unseen) { t.unseen = false; t.attn = false; badge(); renderTop(); renderSide(); }
 }
 function visible(id) { const g = activeGroup(); return !!g && g.panes.includes(id) && g.focus === id && winFocused; }
+
+// ------------------------------------------------------------------ notes
+// One note per terminal: a small pop-up from the note button, which folds back into the button when you click away,
+// or a pane beside the terminal. It is only ever removed by Delete.
+const cleanNote = (n) => (n && typeof n === 'object' ? { text: String(n.text || '').slice(0, 20000), split: !!n.split } : null);
+function noteHas(t) { return !!(t.note && t.note.text && t.note.text.trim()); }
+function noteDelete(t) {
+  if (noteHas(t) && !confirm('Delete this note? This cannot be undone.')) return false;
+  t.note = null; document.querySelector('.notepop')?.remove(); render(); save(); return true;
+}
+function noteSplit(t, on) {
+  if (!t.note) t.note = { text: '', split: false };
+  t.note.split = on; document.querySelector('.notepop')?.remove();
+  if (on) selectTab(t.id);
+  render(); save();
+  if (on) requestAnimationFrame(() => document.querySelector(`.notep[data-nid="${t.id}"] textarea`)?.focus());
+}
+function notePop(t) {
+  const ex = document.querySelector('.notepop');
+  if (ex) { const same = ex.dataset.id === t.id; ex.remove(); if (same) return; }
+  if (t.note && t.note.split) { selectTab(t.id); requestAnimationFrame(() => document.querySelector(`.notep[data-nid="${t.id}"] textarea`)?.focus()); return; }
+  if (!t.note) t.note = { text: '', split: false };
+  const pop = document.createElement('div');
+  pop.className = 'notepop'; pop.dataset.id = t.id;
+  pop.innerHTML = `<div class="nh"><b>Note</b><small>${esc(tabName(t))}</small><span class="grow"></span><button data-a="split" title="Open the note beside the terminal">⧉</button><button data-a="del" title="Delete this note">✕</button></div>` +
+    '<textarea spellcheck="true" placeholder="Write anything about this terminal…"></textarea><div class="nf">Saved automatically · click outside to tuck it into the button</div>';
+  const r = $('#stage').getBoundingClientRect();
+  pop.style.left = Math.max(8, r.right - 350) + 'px'; pop.style.top = r.top + 14 + 'px';
+  document.body.appendChild(pop);
+  const ta = pop.querySelector('textarea'); ta.value = t.note.text; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  ta.oninput = () => { t.note.text = ta.value; document.querySelector(`.item[data-id="${t.id}"] .nbtn`)?.classList.toggle('has', noteHas(t)); save(); };
+  const close = () => {
+    pop.remove(); document.removeEventListener('mousedown', off, true); document.removeEventListener('keydown', off, true);
+    if (t.note && !t.note.split && !noteHas(t)) t.note = null; // nothing written: no empty notes left behind
+    renderSide(); save(); focusTerm(activeGroup()?.focus);
+  };
+  const off = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !pop.contains(e.target) && !e.target.closest('.nbtn')) close(); };
+  pop.onclick = (e) => {
+    const a = e.target.dataset && e.target.dataset.a;
+    if (a === 'split') { document.removeEventListener('mousedown', off, true); document.removeEventListener('keydown', off, true); noteSplit(t, true); }
+    else if (a === 'del') { document.removeEventListener('mousedown', off, true); document.removeEventListener('keydown', off, true); if (!noteDelete(t)) { document.addEventListener('mousedown', off, true); document.addEventListener('keydown', off, true); } }
+  };
+  setTimeout(() => { document.addEventListener('mousedown', off, true); document.addEventListener('keydown', off, true); }, 0);
+}
+function notePane(t) {
+  const p = document.createElement('div');
+  p.className = 'pane notep'; p.dataset.nid = t.id; p.style.flex = '0.7 1 0';
+  p.innerHTML = `<div class="phead"><span class="t">Note · ${esc(tabName(t))}</span><button data-a="min" title="Tuck the note back into its button">⊟</button><button data-a="del" title="Delete this note">🗑</button></div><div class="pbody"><textarea spellcheck="true" placeholder="Write anything about this terminal…"></textarea></div>`;
+  const ta = p.querySelector('textarea'); ta.value = t.note.text;
+  ta.oninput = () => { t.note.text = ta.value; save(); };
+  ta.onkeydown = (e) => e.stopPropagation();
+  p.querySelector('.phead').onclick = (e) => { const a = e.target.dataset.a; if (a === 'min') { t.note.split = false; if (!noteHas(t)) t.note = null; render(); save(); focusTerm(t.id); } else if (a === 'del') noteDelete(t); };
+  return p;
+}
 
 // ------------------------------------------------------------------ split / unsplit
 async function split(dir) {
@@ -701,8 +803,8 @@ function renderSide() {
     const icon = mc ? window.mascot(mstate, t.hat, id, ak) : t.work === 'working' ? '<span class="spin"></span>' : isBrowser(t) ? (t.pinned ? SVG.pin : SVG.globe) : t.claude ? SVG.claude : SVG.term;
     const kube = !isBrowser(t) && t.kube ? `<div class="kube${/prod|prd|live/i.test(t.kube) ? ' prod' : ''}" title="kubectl context for this terminal only">⎈ ${esc(t.kube)}</div>` : '';
     d.innerHTML = `<span class="ico">${icon}</span><div class="txt"><div class="ttl">${esc(tabName(t))}</div><div class="sub">${esc(tabSub(t))}</div>${t.cName && claudeHere(t) ? `<div class="cname" title="Claude session name (set with /rename)">✻ ${esc(t.cName)}</div>` : ''}${kube}</div>` +
-      (t.unseen ? '<span class="ndot"></span>' : '') + `<span class="when" data-la="${t.la}">${relWhen(t.la)}</span>` + `<button class="mvbtn" title="Move to another group or window">${SVG.move}</button>` + (isBrowser(t) ? '' : `<button class="kbtn${t.nkeys ? ' has' : ''}" title="Secrets for this terminal (kept in memory only; Claude only gets the name and a temp-file path)">${SVG.key}${t.nkeys ? `<i>${t.nkeys}</i>` : ''}</button>`) + `<button class="x" title="Close">✕</button>`;
-    d.onclick = (e) => { if (e.target.closest('.x')) closeTab(id); else if (e.target.closest('.mvbtn')) { e.stopPropagation(); moveMenu(t); } else if (e.target.closest('.kbtn')) { e.stopPropagation(); varsPop(t, e.target.closest('.kbtn')); } else selectTab(id); };
+      (t.unseen ? '<span class="ndot"></span>' : '') + `<span class="when" data-la="${t.la}">${relWhen(t.la)}</span>` + `<button class="mvbtn" title="Move to another group or window">${SVG.move}</button>` + (isBrowser(t) ? '' : `<button class="nbtn${noteHas(t) ? ' has' : ''}" title="Note for this terminal">${SVG.note}</button><button class="kbtn${t.nkeys ? ' has' : ''}" title="Secrets for this terminal (kept in memory only; Claude only gets the name and a temp-file path)">${SVG.key}${t.nkeys ? `<i>${t.nkeys}</i>` : ''}</button>`) + `<button class="x" title="Close">✕</button>`;
+    d.onclick = (e) => { if (e.target.closest('.x')) closeTab(id); else if (e.target.closest('.mvbtn')) { e.stopPropagation(); moveMenu(t); } else if (e.target.closest('.nbtn')) { e.stopPropagation(); notePop(t); } else if (e.target.closest('.kbtn')) { e.stopPropagation(); varsPop(t, e.target.closest('.kbtn')); } else selectTab(id); };
     d.oncontextmenu = (e) => { e.preventDefault(); tabMenu(t); };
     d.ondragstart = (e) => { e.dataTransfer.setData('text/tab', id); e.dataTransfer.effectAllowed = 'move'; dragHold = true; };
     d.ondragover = (e) => { if (e.dataTransfer.types.includes('text/tab')) { e.preventDefault(); d.classList.add('dropbefore'); } };
@@ -749,7 +851,7 @@ let stageKey = '';
 function renderStage() {
   const st = $('#stage');
   const g = activeGroup();
-  const key = g ? [g.id, g.dir, ...g.panes].join('|') : '';
+  const key = g ? [g.id, g.dir, ...g.panes.map((id) => id + (tabs.get(id)?.note?.split ? '+n' : ''))].join('|') : '';
   if (key === stageKey && st.children.length) { updateHeads(); paintFocus(); requestAnimationFrame(() => { fitAll(); placeWebs(); }); return; }
   stageKey = key;
   [...tabs.values()].forEach((t) => !isBrowser(t) && t.host.parentNode && t.host.parentNode.removeChild(t.host));
@@ -774,6 +876,7 @@ function renderStage() {
         if (a === 'out') unsplit(id); else if (a === 'close') closeTab(id); else { g.focus = id; paintFocus(); renderSide(); focusTerm(id); emitCwd(); }
       };
       st.appendChild(p);
+      if (!isBrowser(t) && t.note && t.note.split) { st.appendChild(gutterless()); st.appendChild(notePane(t)); }
     });
   }
   requestAnimationFrame(() => { fitAll(); placeWebs(); });
@@ -782,6 +885,7 @@ function updateHeads() {
   document.querySelectorAll('.pane').forEach((p) => { const t = tabs.get(p.dataset.id); if (t) p.querySelector('.phead .t').textContent = tabName(t); });
 }
 
+function gutterless() { const d = document.createElement('div'); d.className = 'gutter static'; return d; }
 function gutter(g, i) {
   const el = document.createElement('div');
   el.className = 'gutter';
@@ -1087,7 +1191,7 @@ itz.runLogin = runLogin;
 function meta(id) {
   const t = tabs.get(id);
   return { id, kind: t.kind, title: t.title, custom: t.custom, unseen: t.unseen, work: t.work, cwd: t.cwd, osc: t.osc, claude: t.claude,
-    url: t.url, pinned: t.pinned, pinUrl: t.pinUrl, pageTitle: t.pageTitle, la: t.la, hat: t.hat, vid: t.vid, claudeId: t.cId, claudeName: t.cName, claudeFlags: t.cFlags, lastOsc: t.lastOsc, lastWas: t.lastWas, agent: t.lastAgent, agentBin: t.agentBin, profile: t.profile };
+    url: t.url, pinned: t.pinned, pinUrl: t.pinUrl, pageTitle: t.pageTitle, la: t.la, hat: t.hat, vid: t.vid, note: t.note, claudeId: t.cId, claudeName: t.cName, claudeFlags: t.cFlags, lastOsc: t.lastOsc, lastWas: t.lastWas, agent: t.lastAgent, agentBin: t.agentBin, profile: t.profile };
 }
 async function sendTabs(ids, target, grp, layout, at) {
   const to = await api.invoke('move:tabs', { target, group: { ...grp, ...(layout || {}) }, tabs: ids.map(meta), at });
@@ -1114,7 +1218,7 @@ function adopt(p) {
   p.tabs.forEach((m) => {
     if (m.kind === 'browser') { makeBrowser(m.id, m); }
     else {
-      const t = makeTab(m.id, { title: m.title, custom: m.custom, cwd: m.cwd, work: m.work, unseen: m.unseen, osc: m.osc, la: m.la, hat: m.hat, vid: m.vid, claudeId: m.claudeId, claudeName: m.claudeName, claudeFlags: m.claudeFlags, lastOsc: m.lastOsc, lastWas: m.lastWas, agent: m.agent, agentBin: m.agentBin });
+      const t = makeTab(m.id, { title: m.title, custom: m.custom, cwd: m.cwd, work: m.work, unseen: m.unseen, osc: m.osc, la: m.la, hat: m.hat, vid: m.vid, note: m.note, claudeId: m.claudeId, claudeName: m.claudeName, claudeFlags: m.claudeFlags, lastOsc: m.lastOsc, lastWas: m.lastWas, agent: m.agent, agentBin: m.agentBin });
       t.claude = m.claude;
       refreshKeys(t);
       if (m.buf) t.term.write(m.buf);
@@ -1277,6 +1381,7 @@ function snapshot(forWorkspace) {
         if (t.lastOsc) o.lastOsc = t.lastOsc;
         if (t.lastWas) { o.lastWas = t.lastWas; o.agent = t.lastAgent || ''; o.agentBin = t.agentBin || ''; }
         if (t.hat) o.hat = t.hat;
+        if (t.note) o.note = t.note;
         if (t.vid && !forWorkspace) o.vid = t.vid;
         if (forWorkspace) { o.cwd = t.cwd || ''; if (t.kind !== 'browser' && t.claude) o.cmd = 'claude'; } else o.id = id;
         return o;
@@ -1301,7 +1406,7 @@ function restoreState(r) {
       const id = uid();
       if (stab.kind === 'browser') makeBrowser(id, { title: stab.title, custom: stab.custom, url: stab.url, pinned: stab.pinned, pinUrl: stab.pinUrl, profile: stab.profile, la: stab.la });
       else {
-        makeTab(id, { title: stab.title, custom: stab.custom, cwd: stab.cwd, la: stab.la, claudeId: stab.claudeId, claudeName: stab.claudeName, claudeFlags: stab.claudeFlags, lastOsc: stab.lastOsc, lastWas: stab.lastWas, agent: stab.agent, agentBin: stab.agentBin, hat: stab.hat, vid: stab.vid });
+        makeTab(id, { title: stab.title, custom: stab.custom, cwd: stab.cwd, la: stab.la, claudeId: stab.claudeId, claudeName: stab.claudeName, claudeFlags: stab.claudeFlags, lastOsc: stab.lastOsc, lastWas: stab.lastWas, agent: stab.agent, agentBin: stab.agentBin, hat: stab.hat, vid: stab.vid, note: stab.note });
         refreshKeys(tabs.get(id)); setTimeout(() => resumeBar(tabs.get(id)), 800);
         api.invoke('pty:create', { id, cols: 80, rows: 24, cwd: stab.cwd, kubeCtx: stab.kube || '', vid: stab.vid }).then(() => {
           if (stab.cmd) setTimeout(() => api.send('pty:write', id, stab.cmd + '\r'), 600);

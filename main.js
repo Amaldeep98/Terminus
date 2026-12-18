@@ -54,6 +54,7 @@ const APP_ICON = nativeImage.createFromPath(path.join(__dirname, 'icon.png')); /
 const logins = require('./logins')({ ipcMain, pty, BIN, HOME, getSettings: () => features.getSettings() });
 require('./integrations')({ APP_ICON, ipcMain, BrowserWindow, dialog, BIN, HOME, getSettings: () => features.getSettings(), patchSettings: (p) => features.patchSettings(p) });
 
+const ssh = require('./ssh')({ ipcMain, ptys, send: (...a) => send(...a), getSettings: () => features.getSettings() });
 function send(winId, ch, ...args) {
   const w = wins.get(winId);
   if (w && !w.isDestroyed() && ready.has(winId)) w.webContents.send(ch, ...args);
@@ -97,6 +98,7 @@ function createPty({ id, cols, rows, cwd, owner, kubeCtx, vid }) {
     rec.lastIO = Date.now();
     rec.buf += d;
     if (rec.buf.length > 400000) rec.buf = rec.buf.slice(-300000);
+    ssh.data(rec, d);
     scan(rec, d);
     send(rec.owner, 'pty:data', id, d);
   });
@@ -118,6 +120,7 @@ function scan(rec, d) {
   if (last !== null) {
     const prev = rec.title;
     rec.title = last;
+    ssh.title(rec, last);
     if (process.env.TERMINUS_DEBUG) console.log('D TITLE', JSON.stringify(last));
     if (BRAILLE.test(last)) { rec.spinner = true; setState(rec, 'working'); }
     else if (rec.spinner && BRAILLE.test(prev || '')) setState(rec, 'done');
@@ -156,6 +159,7 @@ setInterval(() => {
       if (rec.st === 'working') setState(rec, 'done');
       rec.spinner = false;
     }
+    ssh.tick(rec, now);
     autoStopCheck(rec, now);
     if (rec.fg && !rec.spinner && rec.st === 'working' && now - rec.lastOut > 2500) {
       setState(rec, rec.workBytes > 600 || now - rec.workSince >= 3000 ? 'done' : 'idle');

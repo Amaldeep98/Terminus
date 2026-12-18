@@ -6,7 +6,7 @@ function call(cmd, args) {
   return new Promise((resolve) => {
     let token = ''; try { token = fs.readFileSync(path.join(dir, 'web.token'), 'utf8').trim(); } catch {}
     const s = net.connect(path.join(dir, 'web.sock')); let buf = '';
-    s.on('connect', () => s.write(JSON.stringify({ token, cmd, args }) + '\n'));
+    s.on('connect', () => s.write(JSON.stringify({ token, cmd, args, from: process.env.TERMINUS_TAB_ID || '' }) + '\n'));
     s.on('data', (d) => { buf += d; const i = buf.indexOf('\n'); if (i < 0) return; try { resolve(JSON.parse(buf.slice(0, i))); } catch { resolve({ ok: false, error: 'bad reply' }); } s.destroy(); });
     s.on('error', () => resolve({ ok: false, error: 'Terminus is not running.' }));
   });
