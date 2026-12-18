@@ -180,6 +180,7 @@ function resumeBar(t) {
   else { go.textContent = '↻ Resume Claude' + (t.cName ? ' · ' + t.cName.slice(0, 28) : ''); go.title = `Runs: claude ${f ? f + ' ' : ''}--resume ${t.cId}`; }
 }
 // Reconnect button for an ssh session that dropped, then the Resume Claude button once it is back (the text typed is built by the main process)
+api.on('state:poke', () => save());
 api.on('tab:ssh', ({ id, state, host, dir }) => {
   const t = tabs.get(id); if (!t || isBrowser(t)) return;
   t.ssh = state === 'lost' || state === 'claude' ? { state, host: String(host || '').slice(0, 80), dir: String(dir || '').slice(0, 200) } : null;
@@ -1418,7 +1419,7 @@ function restoreState(r) {
       else {
         makeTab(id, { title: stab.title, custom: stab.custom, cwd: stab.cwd, la: stab.la, claudeId: stab.claudeId, claudeName: stab.claudeName, claudeFlags: stab.claudeFlags, lastOsc: stab.lastOsc, lastWas: stab.lastWas, agent: stab.agent, agentBin: stab.agentBin, hat: stab.hat, vid: stab.vid, note: stab.note });
         refreshKeys(tabs.get(id)); setTimeout(() => resumeBar(tabs.get(id)), 800);
-        api.invoke('pty:create', { id, cols: 80, rows: 24, cwd: stab.cwd, kubeCtx: stab.kube || '', vid: stab.vid }).then(() => {
+        api.invoke('pty:create', { id, cols: 80, rows: 24, cwd: stab.cwd, kubeCtx: stab.kube || '', vid: stab.vid, ssh: stab.ssh }).then(() => {
           if (stab.cmd) setTimeout(() => api.send('pty:write', id, stab.cmd + '\r'), 600);
         });
       }

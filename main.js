@@ -54,7 +54,7 @@ const APP_ICON = nativeImage.createFromPath(path.join(__dirname, 'icon.png')); /
 const logins = require('./logins')({ ipcMain, pty, BIN, HOME, getSettings: () => features.getSettings() });
 require('./integrations')({ APP_ICON, ipcMain, BrowserWindow, dialog, BIN, HOME, getSettings: () => features.getSettings(), patchSettings: (p) => features.patchSettings(p) });
 
-const ssh = require('./ssh')({ ipcMain, ptys, send: (...a) => send(...a), getSettings: () => features.getSettings() });
+const ssh = require('./ssh')({ ipcMain, ptys, send: (...a) => send(...a), getSettings: () => features.getSettings(), changed: () => { for (const id of wins.keys()) send(id, 'state:poke'); scheduleSave(); } }); // ssh details changed: the windows send their layout so it is saved with them
 function send(winId, ch, ...args) {
   const w = wins.get(winId);
   if (w && !w.isDestroyed() && ready.has(winId)) w.webContents.send(ch, ...args);
@@ -339,6 +339,7 @@ ipcMain.handle('pty:create', (e, o) => {
   const w = winFromEvent(e);
   const rec = createPty({ ...o, owner: w.id });
   changes.note(rec.id, rec.cwd);
+  if (o && o.ssh) ssh.restore(rec, o.ssh);
   return rec.p.pid;
 });
 ipcMain.on('pty:write', (e, id, d) => {
@@ -420,7 +421,7 @@ function writeState() {
   if (quitting) return;
   const windows = [...savedStates.values()].map((s) => ({
     ...s,
-    groups: s.groups.map((g) => ({ ...g, tabs: g.tabs.map((t) => { const r = ptys.get(t.id); return { ...t, cwd: r?.cwd, claudeId: r?.cId || t.claudeId || '', claudeName: r?.cName || t.claudeName || '', claudeFlags: r && r.cFlags !== undefined ? r.cFlags : (t.claudeFlags || '') }; }) })),
+    groups: s.groups.map((g) => ({ ...g, tabs: g.tabs.map((t) => { const r = ptys.get(t.id); return { ...t, cwd: r?.cwd, claudeId: r?.cId || t.claudeId || '', claudeName: r?.cName || t.claudeName || '', claudeFlags: r && r.cFlags !== undefined ? r.cFlags : (t.claudeFlags || ''), ssh: (r && ssh.saved(r)) || undefined }; }) })),
   }));
   try { fs.writeFileSync(STATE_FILE, JSON.stringify({ windows }, null, 1)); } catch {}
 }

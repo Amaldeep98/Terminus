@@ -44,7 +44,7 @@ const LOCAL = new Set([os.hostname(), os.hostname().split('.')[0]].map((x) => x.
 const isLocal = (h) => LOCAL.has(String(h).toLowerCase()) || LOCAL.has(String(h).toLowerCase().split('.')[0]);
 const local = (osc) => { const m = /^\x1b\]7;file:\/\/([^\/\x07\x1b]*)/.exec(osc || ''); return !!m && m[1] !== 'h' && isLocal(m[1]); }; // our own folder reports use host "h"
 
-module.exports = function ssh({ ipcMain, ptys, send, getSettings }) {
+module.exports = function ssh({ ipcMain, ptys, send, getSettings, changed = () => {} }) {
   const proc = (rec) => { try { return rec.p.process || ''; } catch { return ''; } };
   const tailOf = (rec) => String(rec.buf || '').slice(-1500).replace(ANSI, ''); // the terminal's recent output, plain text
   const emit = (rec, state) => {
@@ -64,7 +64,7 @@ module.exports = function ssh({ ipcMain, ptys, send, getSettings }) {
         const rest = toks.slice(1);
         if (!rest.length || !rest.every((t) => SAFE.test(t))) { s.args = null; return; }
         const p = parse(rest);
-        s.args = rest; s.host = p.host; s.interactive = p.interactive;
+        s.args = rest; s.host = p.host; s.interactive = p.interactive; changed();
         return;
       }
       s.args = null;
@@ -104,15 +104,15 @@ module.exports = function ssh({ ipcMain, ptys, send, getSettings }) {
       if (cut >= 0) { s.frozen = true; d = d.slice(0, cut); }
       const re = /\x1b\]7;file:\/\/[^\/\x07\x1b]*(\/[^\x07\x1b]*)(?:\x07|\x1b\\)/g;
       let m, p; while ((m = re.exec(d))) p = m[1];
-      if (p && !local(m && m[0])) { try { p = decodeURIComponent(p); } catch {} if (okDir(p)) { s.rdir = p; s.osc = true; } }
+      if (p && !local(m && m[0])) { try { p = decodeURIComponent(p); } catch {} if (okDir(p)) { if (s.rdir !== p) changed(); s.rdir = p; s.osc = true; } }
     },
     // every window-title change
     title(rec, t) {
       const s = rec.ssh; if (!s || s.frozen) return;
-      if (/^[⠀-⣿]/.test(t) || /^[✳✻✽✶]/.test(t)) { s.claude = true; return; }
-      if (t) s.claude = false;
+      if (/^[⠀-⣿]/.test(t) || /^[✳✻✽✶]/.test(t)) { if (!s.claude) changed(); s.claude = true; return; }
+      if (t && s.claude) { s.claude = false; changed(); }
       const m = /^[^\s@]+@([^\s:]+):\s?([~\/].*)$/.exec(t); // "user@host: ~/folder", set by many default prompts
-      if (m && !isLocal(m[1])) { if (!s.osc && okDir(m[2])) s.rdir = m[2]; }
+      if (m && !isLocal(m[1])) { if (!s.osc && okDir(m[2])) { if (s.rdir !== m[2]) changed(); s.rdir = m[2]; } }
     },
     // every half second, for every terminal
     tick(rec, now) {
@@ -140,13 +140,27 @@ module.exports = function ssh({ ipcMain, ptys, send, getSettings }) {
     if (!l || !SHELL_RE.test(proc(rec))) return;
     rec.p.write(command(l) + '\r');
   });
-  ipcMain.on('ssh:dismiss', (e, id) => { const rec = ptys.get(id); if (rec) rec.sshLost = null; });
+  ipcMain.on('ssh:dismiss', (e, id) => { const rec = ptys.get(id); if (rec) { rec.sshLost = null; changed(); } });
   ipcMain.on('ssh:claude', (e, id, flags) => { // only into a live ssh session, never into the local shell
     const rec = ptys.get(id);
     if (!rec || proc(rec) !== 'ssh') return;
     const f = typeof flags === 'string' && FLAG_RE.test(flags) ? flags : '';
     rec.p.write(`claude ${f ? f + ' ' : ''}--continue\r`);
   });
+  // What gets saved with the terminal, so the Reconnect button is still there after Terminus is closed or killed.
+  api.saved = (rec) => {
+    const s = rec.ssh, l = rec.sshLost;
+    if (s && s.args && s.host) return { args: s.args, host: s.host, interactive: !!s.interactive, dir: s.rdir || s.dir0 || '', claude: !!s.claude };
+    if (l) return { args: l.args, host: l.host, interactive: !!l.interactive, dir: l.dir || '', claude: !!l.claude };
+    return null;
+  };
+  // A saved connection comes back as a "dropped" one. Everything is checked again: the saved file is only data.
+  api.restore = (rec, o) => {
+    if (!o || !Array.isArray(o.args) || !o.args.length || o.args.length > 40 || !o.args.every((t) => typeof t === 'string' && t.length < 200 && SAFE.test(t))) return;
+    const p = parse(o.args); if (!p.host) return;
+    rec.sshLost = { args: o.args, interactive: p.interactive, host: p.host, dir: okDir(o.dir) ? o.dir : '', claude: !!o.claude };
+    setTimeout(() => { if (ptys.get(rec.id) === rec && rec.sshLost) emit(rec, 'lost'); }, 1000);
+  };
   api.command = command; api.parse = parse; // for tests
   return api;
 };

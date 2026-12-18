@@ -65,7 +65,7 @@ The arrow next to the button lets you pick either mode for a single resume.
 *Benefit: a restart costs you one click per session instead of rebuilding your context by hand.*
 
 **Reconnect dropped SSH sessions**
-If an SSH connection drops (Wi-Fi change, sleep, a server restart), a **Reconnect** button appears at the top right of that terminal, showing the server and the folder you were in. One click logs in again with the same options and lands in that folder. If Claude Code was running on the server, a **Resume Claude** button follows once you are back, and it runs `claude --continue` there. To learn the remote folder, Terminus types one short line into the remote bash or zsh shell at its first prompt; this can be switched off in Settings → Sessions.
+If an SSH connection drops (Wi-Fi change, sleep, a server restart), a **Reconnect** button appears at the top right of that terminal, showing the server and the folder you were in. One click logs in again with the same options and lands in that folder. If Claude Code was running on the server, a **Resume Claude** button follows once you are back, and it runs `claude --continue` there. The same button comes back if you quit or kill Terminus while connected: after reopening, that terminal offers to reconnect to the server and folder it was in. To learn the remote folder, Terminus types one short line into the remote bash or zsh shell at its first prompt; this can be switched off in Settings → Sessions.
 *Benefit: a network blip no longer means retyping the host, the `cd` and the resume command.*
 
 **Resume on launch, saved workspaces and history**
