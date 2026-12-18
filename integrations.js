@@ -15,7 +15,9 @@ module.exports = ({ APP_ICON, ipcMain, BrowserWindow, dialog, BIN, HOME, getSett
   };
   const readJson = (f) => { try { return { ok: true, v: JSON.parse(fs.readFileSync(f, 'utf8')) }; } catch (e) { return e.code === 'ENOENT' ? { ok: true, v: {} } : { ok: false }; } };
   const installed = (kind) => { const r = readJson(AGENTS[kind].file); const s = r.ok && r.v && r.v.mcpServers && r.v.mcpServers[NAME]; return !!s && s.command === CMD; };
-  const shell = (script) => new Promise((resolve) => execFile(process.env.SHELL || '/bin/zsh', ['-lc', script, CMD], { timeout: 30000 }, (err, out, er) => resolve({ ok: !err, msg: String(er || out || (err && err.message) || '').trim().slice(0, 300) })));
+  // Terminus is started from the Dock, so it does not have the PATH your terminal has (many people add ~/.local/bin in .zshrc, which a login shell does not read): add the usual places for the claude command
+  const PATHS = [path.join(HOME, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(HOME, '.claude', 'local'), path.join(HOME, '.npm-global', 'bin'), path.join(HOME, '.bun', 'bin')];
+  const shell = (script) => new Promise((resolve) => execFile(process.env.SHELL || '/bin/zsh', ['-lc', script, CMD], { timeout: 30000, env: { ...process.env, PATH: [...PATHS, process.env.PATH || '/usr/bin:/bin'].join(':') } }, (err, out, er) => resolve({ ok: !err, msg: String(er || out || (err && err.message) || '').trim().slice(0, 300) })));
 
   function edit(kind, add) {
     const f = AGENTS[kind].file, r = readJson(f);
@@ -52,7 +54,11 @@ module.exports = ({ APP_ICON, ipcMain, BrowserWindow, dialog, BIN, HOME, getSett
       detail: `This adds a small tool server called "terminus-browser" to ${a.label}'s settings, so it can open pages and click, type and scroll in a Terminus browser tab while you watch. You can remove it any time in Settings → Browser profiles.`,
       checkboxLabel: `Don't ask again for ${a.label}`,
     });
-    if (r.response === 0) { const c = await change(kind, true); return { shown: true, ...c }; }
+    if (r.response === 0) {
+      const c = await change(kind, true);
+      if (!c.ok) dialog.showMessageBox(win, { icon: APP_ICON, type: 'warning', message: `Could not add the Terminus browser to ${a.label}`, detail: c.error || 'Unknown error', buttons: ['OK'] });
+      return { shown: true, ...c };
+    }
     if (r.checkboxChecked) patchSettings({ integDeclined: [...(s.integDeclined || []), kind] });
     return { shown: true, ok: false, declined: true };
   });

@@ -298,15 +298,25 @@ function setAgent(tab, on) {
   try { api.send('web:agent', tab.id, tab.agent); } catch {}
   setTimeout(() => { fitAll(); placeWebs(); }, 30);
 }
-function agentReveal(id) {
+function agentReveal(id, from) {
   const g = groupOf(id); if (!g) return;
+  // an agent in a terminal uses the browser again: keep it beside that terminal instead of covering the window
+  const ft = from && tabs.get(from), fg = ft && !isBrowser(ft) && groupOf(from);
+  if (fg && settings.agentSplit !== false && (fg.panes.includes(id) || (fg.panes.includes(from) ? fg.panes.length : 1) < 4)) {
+    if (S.active === fg.id && !S.web && fg.panes.includes(id) && fg.panes.includes(from)) return; // already side by side
+    S.active = fg.id; S.web = null;
+    if (!fg.panes.includes(from)) fg.panes = [from];
+    if (!fg.panes.includes(id)) { if (fg.panes.length === 1) fg.dir = 'h'; addPane(id); }
+    fg.focus = from; render(); focusTerm(from); save();
+    return;
+  }
   if (S.active === g.id && !S.web && g.panes.includes(id)) return; // already visible in a split
   S.active = g.id; showWeb(id);
 }
 api.on('webctl:open', (req, url, profile, from) => {
   openBrowser(url, { profile: PROF_RE.test(profile || '') ? profile : '', beside: from }).then((tab) => { setAgent(tab, true); api.send('webctl:opened', req, tab.id); });
 });
-api.on('webctl:show', (id) => { const t = tabs.get(id); if (t && isBrowser(t)) agentReveal(id); });
+api.on('webctl:show', (id, from) => { const t = tabs.get(id); if (t && isBrowser(t)) agentReveal(id, from); });
 api.on('webctl:release', (id) => { const t = tabs.get(id); if (t && isBrowser(t) && t.agent) setAgent(t, false); });
 async function profileMenu(tab) {
   const names = ['', ...(settings.profiles || [])];

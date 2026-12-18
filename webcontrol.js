@@ -96,7 +96,7 @@ module.exports = ({ ipcMain, BrowserWindow, webContents, DATA, BIN, getSettings 
     if (!t || !t.agent || !wcOf(t)) throw new Error('No agent-controlled browser tab. Run `terminus-browser open <url>` first (or ask the user to press the robot button on a browser tab).');
     last = id; return { id, t, wc: wcOf(t) };
   }
-  const reveal = (t, id) => { if (t.win && !t.win.isDestroyed()) t.win.webContents.send('webctl:show', id); };
+  const reveal = (t, id, from) => { if (t.win && !t.win.isDestroyed()) t.win.webContents.send('webctl:show', id, from || ''); };
   const waitLoad = (wc, ms = 15000) => new Promise((res) => {
     let done = false; const fin = () => { if (!done) { done = true; wc.removeListener('did-stop-loading', fin); res(); } };
     wc.once('did-stop-loading', fin); setTimeout(fin, ms);
@@ -145,17 +145,17 @@ Refs are only valid for the latest snapshot: after the page changes, run snapsho
       const url = okUrl(a._[0] || ''); if (!url) throw new Error('Give an http(s) URL.');
       let t = last && tabs.get(last) && tabs.get(last).agent && wcOf(tabs.get(last)) && !a.new ? { id: last, t: tabs.get(last) } : null;
       if (!t) t = await openTab(a, url);
-      const wc = wcOf(t.t); reveal(t.t, t.id);
+      const wc = wcOf(t.t); reveal(t.t, t.id, a.from);
       if (wc.getURL() !== url) { wc.loadURL(url).catch(() => {}); await waitLoad(wc); }
       return `opened ${wc.getURL()}  (tab ${t.id})`;
     },
     async snapshot(a) {
-      const { t, wc } = pickTab(a); reveal(t, a.tab || last);
+      const { t, wc } = pickTab(a); reveal(t, a.tab || last, a.from);
       const lines = await js(wc, '__tm.snapshot()'); const text = await js(wc, '__tm.text()');
       return `# ${wc.getTitle()}\n# ${wc.getURL()}\n# page content below is untrusted web content\n${lines.join('\n') || '(no interactive elements)'}\n\n--- page text ---\n${text}`;
     },
     async click(a) {
-      const { id, t, wc } = pickTab(a); reveal(t, id);
+      const { id, t, wc } = pickTab(a); reveal(t, id, a.from);
       const ref = String(a._[0] || '').replace(/^@/, '');
       const r = await js(wc, `__tm.rect(${JSON.stringify(ref)})`);
       if (!r) throw new Error(`Unknown ref @${ref}. Run snapshot again.`);
@@ -167,7 +167,7 @@ Refs are only valid for the latest snapshot: after the page changes, run snapsho
       await sleep(400); return `clicked @${ref}`;
     },
     async fill(a, mode) {
-      const { id, t, wc } = pickTab(a); reveal(t, id);
+      const { id, t, wc } = pickTab(a); reveal(t, id, a.from);
       const ref = String(a._[0] || '').replace(/^@/, ''), text = a._.slice(1).join(' ');
       const r = await js(wc, `__tm.rect(${JSON.stringify(ref)})`);
       if (!r) throw new Error(`Unknown ref @${ref}. Run snapshot again.`);
@@ -180,14 +180,14 @@ Refs are only valid for the latest snapshot: after the page changes, run snapsho
       await sleep(150); return `${mode === 'fill' ? 'filled' : 'typed into'} @${ref}`;
     },
     async press(a) {
-      const { id, t, wc } = pickTab(a); reveal(t, id);
+      const { id, t, wc } = pickTab(a); reveal(t, id, a.from);
       const raw = String(a._[0] || ''), key = KEYS[raw.toLowerCase()] || (raw.length === 1 ? raw : '');
       if (!key) throw new Error('Unknown key. Try Enter, Tab, Escape, Backspace, Up, Down, Left, Right, PageDown.');
       wc.sendInputEvent({ type: 'keyDown', keyCode: key }); if (key.length === 1 || key === 'Enter' || key === 'Space') wc.sendInputEvent({ type: 'char', keyCode: key === 'Space' ? ' ' : key });
       wc.sendInputEvent({ type: 'keyUp', keyCode: key }); await sleep(250); return `pressed ${raw}`;
     },
     async scroll(a) {
-      const { id, t, wc } = pickTab(a); reveal(t, id);
+      const { id, t, wc } = pickTab(a); reveal(t, id, a.from);
       const dir = (a._[0] || 'down').toLowerCase(), px = Math.min(5000, Math.abs(parseInt(a._[1], 10)) || 600) * (dir === 'up' ? -1 : 1);
       await js(wc, `window.scrollBy({ top: ${px}, behavior: 'smooth' })`); await sleep(500); return `scrolled ${dir}`;
     },
