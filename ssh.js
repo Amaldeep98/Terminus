@@ -7,6 +7,7 @@
 //  - the last lines ssh printed when it ended, to tell a dropped connection from a normal logout
 // The text that gets typed back into the terminal is always built here from validated pieces, never taken from the page.
 const { execFile } = require('child_process');
+const os = require('os');
 
 const SAFE = /^[A-Za-z0-9@%+=:.,\/~_\[\]-]+$/; // one ssh argument with no shell characters in it
 const VAL = new Set('bcDEeFIiJLlmOopQRSWwB'.split('')); // ssh options that take a value
@@ -38,6 +39,10 @@ function parse(toks) { // -> { host, interactive }
   const host = toks[i] || '';
   return { host, interactive: plain && !!host && toks.length === i + 1 };
 }
+
+const LOCAL = new Set([os.hostname(), os.hostname().split('.')[0]].map((x) => x.toLowerCase()));
+const isLocal = (h) => LOCAL.has(String(h).toLowerCase()) || LOCAL.has(String(h).toLowerCase().split('.')[0]);
+const local = (osc) => { const m = /^\x1b\]7;file:\/\/([^\/\x07\x1b]*)/.exec(osc || ''); return !!m && m[1] !== 'h' && isLocal(m[1]); }; // our own folder reports use host "h"
 
 module.exports = function ssh({ ipcMain, ptys, send, getSettings }) {
   const proc = (rec) => { try { return rec.p.process || ''; } catch { return ''; } };
@@ -94,18 +99,20 @@ module.exports = function ssh({ ipcMain, ptys, send, getSettings }) {
   const api = {
     // every chunk of output, while ssh is running
     data(rec, d) {
-      const s = rec.ssh; if (!s) return;
+      const s = rec.ssh; if (!s || s.frozen) return;
+      const cut = d.search(DROP); // once ssh prints its goodbye, what follows is the local shell: stop learning
+      if (cut >= 0) { s.frozen = true; d = d.slice(0, cut); }
       const re = /\x1b\]7;file:\/\/[^\/\x07\x1b]*(\/[^\x07\x1b]*)(?:\x07|\x1b\\)/g;
       let m, p; while ((m = re.exec(d))) p = m[1];
-      if (p) { try { p = decodeURIComponent(p); } catch {} if (okDir(p)) { s.rdir = p; s.osc = true; } }
+      if (p && !local(m && m[0])) { try { p = decodeURIComponent(p); } catch {} if (okDir(p)) { s.rdir = p; s.osc = true; } }
     },
     // every window-title change
     title(rec, t) {
-      const s = rec.ssh; if (!s) return;
+      const s = rec.ssh; if (!s || s.frozen) return;
       if (/^[⠀-⣿]/.test(t) || /^[✳✻✽✶]/.test(t)) { s.claude = true; return; }
       if (t) s.claude = false;
-      const m = /^[^\s@]+@[^\s:]+:\s?([~\/].*)$/.exec(t); // "user@host: ~/folder", set by many default prompts
-      if (m && !s.osc && okDir(m[1])) s.rdir = m[1];
+      const m = /^[^\s@]+@([^\s:]+):\s?([~\/].*)$/.exec(t); // "user@host: ~/folder", set by many default prompts
+      if (m && !isLocal(m[1])) { if (!s.osc && okDir(m[2])) s.rdir = m[2]; }
     },
     // every half second, for every terminal
     tick(rec, now) {
