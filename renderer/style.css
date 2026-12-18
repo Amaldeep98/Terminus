@@ -445,9 +445,9 @@ body.dragging webview{pointer-events:none}
 
 .item .nbtn{display:none;align-items:center;border:0;background:transparent;color:var(--mute);height:20px;padding:0 4px;border-radius:6px;cursor:pointer}
 .item:hover .nbtn,.item .nbtn.has{display:inline-flex}
-.item .nbtn.has{color:#e8b339}
+.item .nbtn.has{color:#8b7cff}
 .item .nbtn:hover{background:var(--ov2);color:var(--text)}
-.notepop{position:fixed;z-index:80;width:340px;background:var(--bg2);border:1px solid var(--line2);border-top:3px solid #e8b339;border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.5);font-size:12px;display:flex;flex-direction:column}
+.notepop{position:fixed;z-index:80;width:340px;background:var(--bg2);border:1px solid var(--line2);border-top:3px solid #8b7cff;border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.5);font-size:12px;display:flex;flex-direction:column}
 .notepop .nh{display:flex;align-items:center;gap:8px;padding:9px 10px 4px}
 .notepop .nh small{color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px}
 .notepop .grow{flex:1}
