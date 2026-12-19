@@ -25,14 +25,6 @@
 - [Updates](#updates)
 - [Development](#development)
 
-## Install
-
-On a Mac with Apple Silicon, run this in a terminal. It downloads the latest release, checks its checksum and installs it to `~/Applications`:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Amaldeep98/Terminus/main/install.sh | bash
-```
-
 ## Why Terminus
 
 Running five coding agents in five tabs means constantly checking which one is done, which one is stuck and which one
@@ -165,6 +157,14 @@ Terminus checks the project's releases in the background and offers **Update now
 ## Installation
 
 Requires macOS on Apple silicon.
+
+**One command.** Run this in a terminal. It downloads the latest release, checks its checksum, installs it to `~/Applications` and opens it. Because it is downloaded from the terminal, macOS shows no approval prompt.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Amaldeep98/Terminus/main/install.sh | bash
+```
+
+**Or by hand:**
 
 1. Download `Terminus-arm64.zip` from the [latest release](https://github.com/Amaldeep98/Terminus/releases/latest).
 2. Unzip it and move `Terminus.app` to `~/Applications` (or `/Applications`).
