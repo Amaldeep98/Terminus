@@ -2,7 +2,7 @@
 // (like Quick Look); keep holding and hover other files to flick through them.
 (() => {
 const itz = window.itz, api = itz.api, esc = itz.esc;
-let view = 'all', edited = null, editedMap = new Map(), edTab = '', dir = '', follow = true, entries = [], parent = '', hot = null, peeking = false, hover = false, loadId = 0;
+let view = 'all', edited = null, editedMap = new Map(), edTab = '', dir = '', follow = true, entries = [], parent = '', hot = null, peeking = false, hover = false, loadId = 0, dirKey = '', rid = '', rhost = '';
 const $ = (s) => document.querySelector(s);
 const ICON = {
   dir: '<svg viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 013.5 3h2.8l1.4 1.5h4.8A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5z"/></svg>',
@@ -13,8 +13,22 @@ const ICON = {
 const IMG = /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif|heic)$/i;
 const join = (a, b) => (a.endsWith('/') ? a : a + '/') + b;
 
+// While the focused terminal is logged in to a server, this panel lists that server's folders (dirKey says which one is shown).
 async function load(p) {
-  const id = ++loadId;
+  const id = ++loadId, rm = itz.focusedRemote();
+  if (rm) {
+    const key = rm.id + '|' + rm.host, same = dirKey === key;
+    if (view === 'edited') { view = 'all'; $('#filesEdited').classList.remove('on'); }
+    dirKey = key; rid = rm.id; rhost = rm.host;
+    const want = same && p ? p : rm.dir || '~';
+    const r = await api.invoke('remote:list', { id: rm.id, dir: want });
+    if (id !== loadId) return;
+    if (r.error) { dir = same ? dir || want : want; parent = ''; entries = []; draw(r.error); return; }
+    dir = r.dir; parent = r.parent; entries = r.entries.filter((e) => itz.settings.showHidden || !e.name.startsWith('.'));
+    draw(r.more ? 'Showing the first entries only' : '');
+    return;
+  }
+  if (dirKey) { dirKey = ''; p = itz.focusedCwd(); }
   const r = await api.invoke('fs:list', p, itz.settings.showHidden);
   if (id !== loadId) return;
   dir = r.dir; parent = r.parent; entries = r.entries;
@@ -22,8 +36,10 @@ async function load(p) {
 }
 function draw(err) {
   if (view === 'edited') return drawEdited();
-  $('#filesPath').textContent = dir.replace(itz.home, '~') || '/';
-  $('#filesPath').title = dir;
+  $('#filesPath').textContent = dirKey ? rhost + ':' + (dir || '~') : dir.replace(itz.home, '~') || '/';
+  $('#filesPath').title = dirKey ? rhost + ':' + dir : dir;
+  $('#filesHint').innerHTML = dirKey ? 'On a server: click a file to open and edit it here' : 'Hover a file and hold <kbd>Space</kbd> to preview';
+  $('#filesEdited').style.display = dirKey ? 'none' : '';
   $('#filesFollow').classList.toggle('on', follow);
   $('#filesHidden').classList.toggle('on', !!itz.settings.showHidden);
   const box = $('#files');
@@ -35,16 +51,17 @@ function draw(err) {
     d.innerHTML = `<span class="fi">${icon}</span><span class="fn">${esc(name)}</span>`;
     d.onmouseenter = () => { hover = true; hot = path; mark(); if (peeking) peek(); };
     d.onmouseleave = () => { if (hot === path && !peeking) hot = null; };
-    d.ondblclick = () => { if (isDir) { follow = false; load(path); } else api.send('fs:open', path); };
+    const open = () => { if (isDir) { follow = false; load(path); } else if (dirKey) itz.openRemoteFile(rid, path); else api.send('fs:open', path); };
+    if (dirKey) d.onclick = open; else d.ondblclick = open;
     d.oncontextmenu = async (e) => {
       e.preventDefault();
       const r = await api.invoke('ctx', [
-        { label: isDir ? 'Open Folder Here' : 'Open', id: 'open' }, { label: 'Quick Look (hold Space)', id: 'peek' },
+        { label: isDir ? 'Open Folder Here' : 'Open', id: 'open' }, ...(dirKey ? [] : [{ label: 'Quick Look (hold Space)', id: 'peek' }]),
         { type: 'separator' },
         { label: 'Insert Path in Terminal', id: 'ins' }, { label: 'cd Here in Terminal', id: 'cd', enabled: !!isDir },
-        { label: 'Copy Path', id: 'copy' }, { label: 'Reveal in Finder', id: 'reveal' },
+        { label: 'Copy Path', id: 'copy' }, ...(dirKey ? [] : [{ label: 'Reveal in Finder', id: 'reveal' }]),
       ]);
-      if (r === 'open') { if (isDir) { follow = false; load(path); } else api.send('fs:open', path); }
+      if (r === 'open') open();
       else if (r === 'peek') { hot = path; peek(); setTimeout(() => api.send('preview:hide'), 2500); }
       else if (r === 'ins') itz.insert(q(path) + ' ', false);
       else if (r === 'cd') itz.insert('cd ' + q(path), true);
@@ -53,7 +70,7 @@ function draw(err) {
     };
     box.appendChild(d);
   };
-  if (dir !== '/') row('up', ICON.up, '..', parent, true);
+  if (dir !== '/' && parent) row('up', ICON.up, '..', parent, true);
   entries.forEach((e) => row(e.dir ? 'isdir' : '', e.dir ? ICON.dir : IMG.test(e.name) ? ICON.img : ICON.file, e.name, join(dir, e.name), e.dir));
   if (err) box.insertAdjacentHTML('beforeend', `<div class="hint err">${esc(err)}</div>`);
   else if (!entries.length) box.insertAdjacentHTML('beforeend', '<div class="hint">Empty folder</div>');
@@ -62,7 +79,7 @@ function draw(err) {
 const q = (p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : "'" + p.replace(/'/g, "'\\''") + "'");
 function mark() { document.querySelectorAll('#files .frow').forEach((r) => r.classList.toggle('hot', r.dataset.path === hot)); }
 function peek() {
-  if (!hot) return;
+  if (!hot || dirKey) return;
   if (view === 'edited') { const m = editedMap.get(hot); if (m) api.invoke('preview:show', { tab: m.tab, root: m.root, rel: m.rel }); return; }
   api.invoke('preview:show', hot);
 }
@@ -71,7 +88,7 @@ function peek() {
 const split = (rel) => { const i = rel.lastIndexOf('/'); return i < 0 ? ['', rel] : [rel.slice(0, i + 1), rel.slice(i + 1)]; };
 async function refreshEdited() {
   const id = itz.focusedId(), cwd = itz.focusedCwd();
-  if (!id || !cwd) return;
+  if (!id || !cwd || itz.focusedRemote()) { $('#editedN').textContent = ''; $('#filesEdited').classList.remove('has'); return; }
   let r; try { r = await api.invoke('changes:list', { tab: id, cwd }); } catch { return; }
   if (id !== itz.focusedId()) return;
   edited = r; edTab = id;
@@ -116,6 +133,7 @@ function drawEdited() {
   mark();
 }
 $('#filesEdited').onclick = () => {
+  if (dirKey) return;
   view = view === 'edited' ? 'all' : 'edited';
   $('#filesEdited').classList.toggle('on', view === 'edited');
   if (view === 'edited') { drawEdited(); refreshEdited(); }
@@ -146,7 +164,12 @@ $('#files').addEventListener('mouseleave', () => { hover = false; if (!peeking) 
 // --- toolbar + follow-the-terminal
 $('#filesFollow').onclick = () => { follow = true; load(itz.focusedCwd()); };
 $('#filesHidden').onclick = () => { itz.setSettings({ showHidden: !itz.settings.showHidden }); load(dir); };
-itz.on('cwd', (c) => { if (follow && itz.settings.features.files && c && c !== dir) load(c); });
+itz.on('cwd', (c) => { if (follow && itz.settings.features.files && c && c !== dir && !itz.focusedRemote()) load(c); });
+itz.on('remote', () => { // the focused terminal logged in to, left, or moved around on a server
+  if (!itz.settings.features.files) return;
+  const rm = itz.focusedRemote();
+  if (rm) { if (follow || dirKey !== rm.id + '|' + rm.host) load(rm.dir || '~'); } else if (dirKey) load(itz.focusedCwd());
+});
 itz.on('ready', () => { if (itz.settings.features.files) load(itz.focusedCwd()); });
 itz.on('settings', () => { if (itz.settings.features.files && !dir) load(itz.focusedCwd()); });
 setInterval(() => { if (itz.settings.features.files && dir && document.hasFocus() && !peeking && view === 'all') load(dir); }, 4000);
@@ -154,5 +177,9 @@ setInterval(() => { if (itz.settings.features.files && document.hasFocus() && !p
 itz.on('cwd', () => { if (itz.settings.features.files) setTimeout(refreshEdited, 600); });
 itz.on('ready', () => setTimeout(refreshEdited, 1500));
 let lastFocused = '';
-setInterval(() => { const id = itz.focusedId(); if (id && id !== lastFocused) { lastFocused = id; edited = null; refreshEdited(); } }, 700);
+setInterval(() => {
+  const id = itz.focusedId(); if (id && id !== lastFocused) { lastFocused = id; edited = null; refreshEdited(); }
+  const rm = itz.focusedRemote(), key = rm ? rm.id + '|' + rm.host : '';
+  if (itz.settings.features.files && key !== dirKey) load(rm ? rm.dir || '~' : itz.focusedCwd());
+}, 700);
 })();

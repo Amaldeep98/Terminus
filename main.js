@@ -39,7 +39,7 @@ fs.writeFileSync(path.join(BIN, 'terminus-notify'), NOTIFY_SH, { mode: 0o755 });
 
 // ---------------------------------------------------------------- pty registry
 const ptys = new Map(); // id -> rec
-const BRAILLE = /^[⠀-⣿]/;
+const BRAILLE = /^[⠀-⣿◐◑◒◓]/; // Claude's title spinner: braille dots on this Mac, half-circles on many Linux hosts
 const DONE_RE = /[✻✽✶✳·]\s?[A-Z][a-z]+ for (?:\d+h )?(?:\d+m )?\d+s/;
 const wins = new Map(); // winId -> BrowserWindow
 const ready = new Set(); // windows that already ran init
@@ -55,6 +55,7 @@ const logins = require('./logins')({ ipcMain, pty, BIN, HOME, getSettings: () =>
 require('./integrations')({ APP_ICON, ipcMain, BrowserWindow, dialog, BIN, HOME, getSettings: () => features.getSettings(), patchSettings: (p) => features.patchSettings(p) });
 
 const ssh = require('./ssh')({ ipcMain, ptys, send: (...a) => send(...a), getSettings: () => features.getSettings(), changed: () => { for (const id of wins.keys()) send(id, 'state:poke'); scheduleSave(); } }); // ssh details changed: the windows send their layout so it is saved with them
+require('./remotefs')({ ipcMain, ptys, ssh });
 function send(winId, ch, ...args) {
   const w = wins.get(winId);
   if (w && !w.isDestroyed() && ready.has(winId)) w.webContents.send(ch, ...args);

@@ -233,7 +233,7 @@ function makeTab(id, o = {}) {
   tab.term.open(tab.host);
   tab.term.onData((d) => { api.send('pty:write', id, d); const n = Date.now(); if (n - tab.la > 4000) tab.la = n; });
   tab.term.onResize(({ cols, rows }) => api.send('pty:resize', id, cols, rows));
-  tab.term.onTitleChange((t) => { tab.osc = t.replace(/^[⠀-⣿✳✻✽✶*·\s]+/, '').trim(); if (tab.claude && goodTitle(tab.osc)) tab.lastOsc = tab.osc; redrawText(); });
+  tab.term.onTitleChange((t) => { tab.osc = t.replace(/^[⠀-⣿◐◑◒◓✳✻✽✶*·\s]+/, '').trim(); if (tab.claude && goodTitle(tab.osc)) tab.lastOsc = tab.osc; redrawText(); });
   tab.term.textarea.addEventListener('focus', () => paneFocused(id));
   tab.term.attachCustomKeyEventHandler((ev) => {
     if (ev.type !== 'keydown') return true;
@@ -520,7 +520,7 @@ function paneFocused(id) {
   if (!g) return;
   if (g.focus !== id || S.active !== g.id) { g.focus = id; S.active = g.id; touch(id); }
   if (tabs.get(id)?.unseen) clearUnseen(id);
-  paintFocus(); renderSide(); emitCwd();
+  paintFocus(); renderSide(); emitCwd(); rfSync();
 }
 function clearUnseen(id) {
   const t = tabs.get(id);
@@ -582,6 +582,116 @@ function notePane(t) {
   return p;
 }
 
+// ------------------------------------------------------------------ files on a server
+// While a terminal is logged in to a server, the Files panel lists that server's folders. Clicking a file there opens it here:
+// a pop-up over the terminal (drag it by its title), or a pane beside the terminal. Text files can be edited and saved back.
+itz.focusedRemote = () => { const t = focusedTab(); return t && !isBrowser(t) && t.remote && t.remote.host ? { id: t.id, host: t.remote.host, dir: t.remote.dir } : null; };
+api.on('tab:remote', ({ id, host, dir }) => {
+  const t = tabs.get(id); if (!t || isBrowser(t)) return;
+  t.remote = host ? { host: String(host).slice(0, 120), dir: String(dir || '').slice(0, 400) } : null;
+  if (focusedTab() === t) itz.emit('remote');
+});
+const fmtSize = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
+async function openRemoteFile(id, path) {
+  const t = tabs.get(id); if (!t || isBrowser(t) || typeof path !== 'string') return;
+  if (t.rf && t.rf.path === path) { if (S.active && focusedTab() !== t) selectTab(id); rfSync(); return; }
+  if (t.rf && t.rf.dirty && !confirm(`Discard your unsaved changes to ${t.rf.name}?`)) return;
+  const host = (t.remote && t.remote.host) || '';
+  t.rf = { path, name: path.split('/').pop() || path, host, kind: 'loading', split: !!(t.rf && t.rf.split), dirty: false, text: '', base: '' };
+  if (focusedTab() !== t) selectTab(id); else render();
+  const r = await api.invoke('remote:read', { id, path });
+  if (!t.rf || t.rf.path !== path) return;
+  Object.assign(t.rf, { kind: r.kind, text: r.text || '', base: r.text || '', size: r.size || 0, url: r.url || '', err: r.error || '', readOnly: r.kind !== 'text' || !!r.truncated, truncated: !!r.truncated });
+  rfRefresh(t);
+}
+itz.openRemoteFile = openRemoteFile;
+function rfClose(t) {
+  if (!t.rf) return;
+  if (t.rf.dirty && !confirm(`Discard your unsaved changes to ${t.rf.name}?`)) return;
+  t.rf = null; document.querySelector('.rfpop')?.remove(); render(); focusTerm(t.id);
+}
+function rfSplit(t, on) { t.rf.split = on; document.querySelector('.rfpop')?.remove(); if (on) selectTab(t.id); else render(); }
+function rfStatus(t) {
+  const f = t.rf; if (!f) return;
+  document.querySelectorAll(`.rfed[data-id="${t.id}"]`).forEach((v) => {
+    const s = v.querySelector('.rfs'), b = v.querySelector('[data-a="save"]');
+    s.textContent = f.saving ? 'Saving…' : f.err && f.kind === 'text' ? f.err : f.truncated ? 'First 1 MB, read only' : f.readOnly ? 'Read only' : f.dirty ? 'Unsaved changes' : 'Saved';
+    s.className = 'rfs' + (f.err && f.kind === 'text' ? ' bad' : f.dirty ? ' dirty' : '');
+    b.disabled = !!(f.readOnly || !f.dirty || f.saving); b.style.display = f.kind === 'text' ? '' : 'none';
+  });
+}
+async function rfSave(t, force) {
+  const f = t.rf; if (!f || f.readOnly || !f.dirty || f.saving) return;
+  const sent = f.text; f.saving = true; f.err = ''; rfStatus(t);
+  const r = await api.invoke('remote:write', { id: t.id, path: f.path, text: sent, base: f.base, force: !!force });
+  f.saving = false;
+  if (r.conflict) { rfStatus(t); if (confirm('This file changed on the server since you opened it.\n\nOverwrite it with your version?')) rfSave(t, true); return; }
+  if (r.error) f.err = r.error; else { f.base = sent; f.dirty = f.text !== sent; f.err = ''; }
+  rfStatus(t);
+}
+function rfView(t) {
+  const f = t.rf, v = document.createElement('div');
+  v.className = 'rfed'; v.dataset.id = t.id;
+  v.innerHTML = `<div class="rfh"><b title="${esc(f.path)}">${esc(f.name)}</b><small title="${esc(f.path)}">${esc(f.host)}</small><span class="grow"></span><span class="rfs"></span>` +
+    `<button data-a="save" title="Save to the server (⌘S)">Save</button><button data-a="split" title="${f.split ? 'Back to a pop-up' : 'Expand beside the terminal'}">${f.split ? '⊟' : '⧉'}</button><button data-a="close" title="Close">✕</button></div><div class="rfb"></div>`;
+  const body = v.querySelector('.rfb');
+  if (f.kind === 'loading') body.innerHTML = '<div class="rfm">Opening…</div>';
+  else if (f.kind === 'error') body.innerHTML = `<div class="rfm bad">${esc(f.err || 'Could not open this file.')}</div>`;
+  else if (f.kind === 'binary') body.innerHTML = `<div class="rfm">This is a binary file (${fmtSize(f.size)}), so it cannot be shown as text.</div>`;
+  else if (f.kind === 'image') { const im = document.createElement('img'); im.src = f.url; body.className = 'rfb img'; body.appendChild(im); }
+  else {
+    const ta = document.createElement('textarea'); ta.spellcheck = false; ta.value = f.text; ta.readOnly = !!f.readOnly; ta.wrap = 'off';
+    ta.oninput = () => { f.text = ta.value; f.dirty = f.text !== f.base; rfStatus(t); };
+    ta.onkeydown = (e) => {
+      e.stopPropagation();
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); rfSave(t); }
+      else if (e.key === 'Tab' && !f.readOnly) { e.preventDefault(); document.execCommand('insertText', false, '  '); }
+      else if (e.key === 'Escape' && !f.split && !f.dirty) { rfClose(t); }
+    };
+    body.appendChild(ta);
+  }
+  v.onclick = (e) => {
+    const a = e.target.dataset && e.target.dataset.a;
+    if (a === 'save') rfSave(t); else if (a === 'split') rfSplit(t, !f.split); else if (a === 'close') rfClose(t);
+  };
+  requestAnimationFrame(() => rfStatus(t));
+  return v;
+}
+function rfRefresh(t) { // the content arrived: redraw wherever it is shown
+  document.querySelectorAll(`.rfed[data-id="${t.id}"]`).forEach((old) => {
+    const host = old.parentNode, nv = rfView(t); host.replaceChild(nv, old);
+    const ta = nv.querySelector('textarea'); if (ta && !t.rf.readOnly) ta.focus();
+  });
+}
+function rfPopup(t) {
+  const pop = document.createElement('div');
+  pop.className = 'rfpop'; pop.dataset.id = t.id;
+  const r = $('#stage').getBoundingClientRect(), pos = t.rf.pos || { x: Math.max(8, r.right - 580), y: r.top + 14 };
+  pop.style.left = pos.x + 'px'; pop.style.top = pos.y + 'px';
+  pop.appendChild(rfView(t));
+  document.body.appendChild(pop);
+  pop.addEventListener('mousedown', (e) => { // drag by the title bar
+    const h = e.target.closest('.rfh'); if (!h || e.target.closest('button')) return;
+    const ox = e.clientX - pop.offsetLeft, oy = e.clientY - pop.offsetTop;
+    const mv = (m) => { pop.style.left = Math.max(0, Math.min(innerWidth - 80, m.clientX - ox)) + 'px'; pop.style.top = Math.max(0, Math.min(innerHeight - 40, m.clientY - oy)) + 'px'; };
+    const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); if (t.rf) t.rf.pos = { x: pop.offsetLeft, y: pop.offsetTop }; };
+    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+    e.preventDefault();
+  });
+  const ta = pop.querySelector('textarea'); if (ta && !t.rf.readOnly) ta.focus();
+}
+function rfSync() { // the pop-up belongs to the focused terminal; other terminals keep their file open in the background
+  const ft = focusedTab(), want = ft && !isBrowser(ft) && ft.rf && !ft.rf.split ? ft : null, old = document.querySelector('.rfpop');
+  if (old && (!want || old.dataset.id !== want.id)) old.remove();
+  if (want && !document.querySelector('.rfpop')) rfPopup(want);
+}
+function rfPane(t) {
+  const p = document.createElement('div');
+  p.className = 'pane rfp'; p.dataset.rid = t.id; p.style.flex = '1.1 1 0';
+  p.appendChild(rfView(t));
+  return p;
+}
+
 // ------------------------------------------------------------------ split / unsplit
 async function split(dir) {
   const g = activeGroup();
@@ -637,7 +747,7 @@ function render() {
   S.groups.forEach(fixPanes);
   if (lastActive !== S.active) { S.web = null; lastActive = S.active; } // switching group shows that group's terminals
   if (S.web && !tabs.has(S.web)) S.web = null;
-  renderTop(); renderSide(); renderStage(); badge(); emitCwd(); globeState();
+  renderTop(); renderSide(); renderStage(); badge(); emitCwd(); globeState(); rfSync();
 }
 // ---- top-right browser chip: shows ONE browser (the one in view, else the last used); click = list them all
 function webTabs() { return [...tabs.values()].filter(isBrowser); }
@@ -862,7 +972,7 @@ let stageKey = '';
 function renderStage() {
   const st = $('#stage');
   const g = activeGroup();
-  const key = g ? [g.id, g.dir, ...g.panes.map((id) => id + (tabs.get(id)?.note?.split ? '+n' : ''))].join('|') : '';
+  const key = g ? [g.id, g.dir, ...g.panes.map((id) => id + (tabs.get(id)?.note?.split ? '+n' : '') + (tabs.get(id)?.rf?.split ? '+f' : ''))].join('|') : '';
   if (key === stageKey && st.children.length) { updateHeads(); paintFocus(); requestAnimationFrame(() => { fitAll(); placeWebs(); }); return; }
   stageKey = key;
   [...tabs.values()].forEach((t) => !isBrowser(t) && t.host.parentNode && t.host.parentNode.removeChild(t.host));
@@ -888,6 +998,7 @@ function renderStage() {
       };
       st.appendChild(p);
       if (!isBrowser(t) && t.note && t.note.split) { st.appendChild(gutterless()); st.appendChild(notePane(t)); }
+      if (!isBrowser(t) && t.rf && t.rf.split) { st.appendChild(gutterless()); st.appendChild(rfPane(t)); }
     });
   }
   requestAnimationFrame(() => { fitAll(); placeWebs(); });

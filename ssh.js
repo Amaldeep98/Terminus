@@ -109,13 +109,15 @@ module.exports = function ssh({ ipcMain, ptys, send, getSettings, changed = () =
     // every window-title change
     title(rec, t) {
       const s = rec.ssh; if (!s || s.frozen) return;
-      if (/^[⠀-⣿]/.test(t) || /^[✳✻✽✶]/.test(t)) { if (!s.claude) changed(); s.claude = true; return; }
+      if (/^[⠀-⣿◐◑◒◓✳✻✽✶]/.test(t)) { if (!s.claude) changed(); s.claude = true; return; }
       if (t && s.claude) { s.claude = false; changed(); }
       const m = /^[^\s@]+@([^\s:]+):\s?([~\/].*)$/.exec(t); // "user@host: ~/folder", set by many default prompts
       if (m && !isLocal(m[1])) { if (!s.osc && okDir(m[2])) { if (s.rdir !== m[2]) changed(); s.rdir = m[2]; } }
     },
     // every half second, for every terminal
     tick(rec, now) {
+      const c = api.conn(rec), key = c ? c.host + '\0' + c.dir : ''; // tell the window which server (and folder) this terminal is on
+      if (key !== (rec.remoteKey || '')) { rec.remoteKey = key; send(rec.owner, 'tab:remote', { id: rec.id, host: c ? c.host : '', dir: c ? c.dir : '' }); }
       const name = proc(rec);
       if (name === 'ssh') {
         if (!rec.ssh && !rec.sshEnding) {
@@ -161,6 +163,9 @@ module.exports = function ssh({ ipcMain, ptys, send, getSettings, changed = () =
     rec.sshLost = { args: o.args, interactive: p.interactive, host: p.host, dir: okDir(o.dir) ? o.dir : '', claude: !!o.claude };
     setTimeout(() => { if (ptys.get(rec.id) === rec && rec.sshLost) emit(rec, 'lost'); }, 1000);
   };
+  // The live connection of a terminal, when it is a plain interactive ssh: the Files panel and the file editor use it to reach the same server.
+  api.conn = (rec) => { const s = rec.ssh; return s && s.args && s.host && s.interactive && proc(rec) === 'ssh' ? { args: s.args, host: s.host, dir: s.rdir || s.dir0 || '' } : null; };
+  api.sq = sq; api.okDir = okDir; api.dirExpr = dirExpr;
   api.command = command; api.parse = parse; // for tests
   return api;
 };

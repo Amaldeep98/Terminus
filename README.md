@@ -68,6 +68,12 @@ The arrow next to the button lets you pick either mode for a single resume.
 If an SSH connection drops (Wi-Fi change, sleep, a server restart), a **Reconnect** button appears at the top right of that terminal, showing the server and the folder you were in. One click logs in again with the same options and lands in that folder. If Claude Code was running on the server, a **Resume Claude** button follows once you are back, and it runs `claude --continue` there. The same button comes back if you quit or kill Terminus while connected: after reopening, that terminal offers to reconnect to the server and folder it was in. To learn the remote folder, Terminus types one short line into the remote bash or zsh shell at its first prompt; this can be switched off in Settings → Sessions.
 *Benefit: a network blip no longer means retyping the host, the `cd` and the resume command.*
 
+**Browse and edit files on a server**
+While a terminal is logged in over SSH, the Files panel lists that server's folders and follows the terminal as you `cd`. Click a file to open it in a pop-up over the terminal; text files can be edited and saved back (⌘S). **Expand** moves the file into a pane beside the terminal, and images open as pictures. If the file changed on the server since you opened it, Terminus asks before overwriting. This reads files over a second, background SSH connection, so it needs key-based login (an ssh key or ssh-agent); password-only servers cannot be browsed.
+
+**Claude on a server**
+The character and the working/finished status follow Claude Code running on a server too, including servers whose Claude shows a half-circle spinner instead of dots.
+
 **Resume on launch, saved workspaces and history**
 Terminus offers to restore your previous windows, groups and folders when it starts. Older sessions stay in Settings, and you can save
 named workspaces.
