@@ -25,6 +25,14 @@
 - [Updates](#updates)
 - [Development](#development)
 
+## Install
+
+On a Mac with Apple Silicon, run this in a terminal. It downloads the latest release, checks its checksum and installs it to `~/Applications`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Amaldeep98/Terminus/main/install.sh | bash
+```
+
 ## Why Terminus
 
 Running five coding agents in five tabs means constantly checking which one is done, which one is stuck and which one
