@@ -114,5 +114,5 @@ module.exports = function remotefs({ ipcMain, ptys, ssh }) {
   ipcMain.handle('remote:list', (e, o) => { const r = recOf(e, o && o.id); return r ? list(r, o.dir) : { error: 'No such terminal.' }; });
   ipcMain.handle('remote:read', (e, o) => { const r = recOf(e, o && o.id); return r ? read(r, o.path) : { kind: 'error', error: 'No such terminal.' }; });
   ipcMain.handle('remote:write', (e, o) => { const r = recOf(e, o && o.id); return r ? write(r, o.path, o.text, o.base, !!o.force) : { error: 'No such terminal.' }; });
-  return { list, read, write };
+  return { list, read, write, run, script };
 };

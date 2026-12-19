@@ -55,7 +55,8 @@ const logins = require('./logins')({ ipcMain, pty, BIN, HOME, getSettings: () =>
 require('./integrations')({ APP_ICON, ipcMain, BrowserWindow, dialog, BIN, HOME, getSettings: () => features.getSettings(), patchSettings: (p) => features.patchSettings(p) });
 
 const ssh = require('./ssh')({ ipcMain, ptys, send: (...a) => send(...a), getSettings: () => features.getSettings(), changed: () => { for (const id of wins.keys()) send(id, 'state:poke'); scheduleSave(); } }); // ssh details changed: the windows send their layout so it is saved with them
-require('./remotefs')({ ipcMain, ptys, ssh });
+const remotefs = require('./remotefs')({ ipcMain, ptys, ssh });
+require('./remotebrowser')({ ipcMain, BrowserWindow, dialog, APP_ICON, ptys, ssh, remotefs, DATA, getSettings: () => features.getSettings(), patchSettings: (p) => features.patchSettings(p), app });
 function send(winId, ch, ...args) {
   const w = wins.get(winId);
   if (w && !w.isDestroyed() && ready.has(winId)) w.webContents.send(ch, ...args);

@@ -266,7 +266,8 @@ function browserProfiles() {
     <label class="frow2"><span><b>Show the browser beside the terminal</b><small>When an agent opens a page, split the window: the terminal stays on the left and the browser appears on the right.</small></span><span class="switch"><input type="checkbox" id="ags"><i></i></span></label>
     <label class="frow2"><span><b>Browser profile agents open pages in</b><small>“Agent” keeps agent browsing separate from your own logins. Choose Default to let agents use the sites you are already signed in to.</small></span><select id="agprof"></select></label>
     <div class="form"><button class="btn" id="agcopy">Copy a one-line instruction for an agent</button></div>
-    <p class="muted">Install the browser tools into an agent so it finds them on its own. This adds one entry, <code>terminus-browser</code>, to that agent’s settings.</p><div class="clist" id="aglist"></div></div>`);
+    <p class="muted">Install the browser tools into an agent so it finds them on its own. This adds one entry, <code>terminus-browser</code>, to that agent’s settings.</p><div class="clist" id="aglist"></div>
+    <h3>Servers (SSH)</h3><p class="muted">Terminals that are logged in to a server over SSH are listed here. Install puts the <code>terminus-browser</code> command on that server and adds it to Claude Code there, so Claude on the server can drive a browser tab on this Mac while you watch. It needs key-based login and Node.js on the server. While you stay logged in, a private connection carries the requests back to this Mac. Programs on the server running as your user could use it too during that time; Remove undoes everything.</p><div class="clist" id="srvlist"></div></div>`);
   const ps = root.querySelector('#agprof');
   [['Agent', 'Agent (separate, default)'], ['Default', 'Default profile'], ...(itz.settings.profiles || []).map((p) => [p, p])].forEach(([v, t]) => ps.appendChild(new Option(t, v)));
   ps.value = itz.settings.agentProfile === undefined ? 'Agent' : (itz.settings.agentProfile || 'Default');
@@ -281,6 +282,25 @@ function browserProfiles() {
     }
   };
   drawAg();
+  const drawSrv = async () => {
+    const l = root.querySelector('#srvlist'); if (!l.isConnected && l.dataset.done) return;
+    const list = await itz.invoke('rbrowser:list'); l.dataset.done = '1'; l.innerHTML = '';
+    if (!list.length) { l.appendChild(el('<div class="crow"><div><div class="mono">No terminal is logged in to a server right now. Log in with ssh and it will show up here.</div></div></div>')); return; }
+    for (const a of list) {
+      const note = a.installed ? (a.bridge === 'up' ? 'installed · connected to this Mac' : a.bridge === 'starting' ? 'installed · connecting…' : 'installed · not connected (retrying)') : 'not installed';
+      const r = el(`<div class="crow"><div><b>${esc(a.host)}</b><div class="mono">${note} · ${a.tabs} terminal${a.tabs > 1 ? 's' : ''}</div></div><span><button class="btn ghost sm"></button></span></div>`);
+      const b = r.querySelector('button'); b.textContent = a.installed ? 'Remove' : 'Install';
+      b.onclick = async () => {
+        b.disabled = true; b.textContent = '…';
+        const res = await itz.invoke(a.installed ? 'rbrowser:remove' : 'rbrowser:install', a.id);
+        if (!res.ok) itz.toast(res.error || 'Failed');
+        else if (!a.installed) itz.toast(res.claude === 'added' ? `Installed on ${a.host}. Restart Claude there to pick it up.` : res.claude === 'missing' ? `Copied to ${a.host}, but Claude Code was not found there.` : `Copied to ${a.host}, but adding it to Claude Code failed.`);
+        drawSrv();
+      };
+      l.appendChild(r);
+    }
+  };
+  drawSrv(); const srvTimer = setInterval(() => { if (!root.isConnected) clearInterval(srvTimer); else drawSrv(); }, 4000);
   root.querySelector('#agb').checked = itz.settings.agentBrowser !== false;
   root.querySelector('#ags').checked = itz.settings.agentSplit !== false;
   root.querySelector('#ags').onchange = (e) => itz.setSettings({ agentSplit: e.target.checked });

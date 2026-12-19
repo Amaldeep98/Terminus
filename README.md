@@ -71,6 +71,9 @@ If an SSH connection drops (Wi-Fi change, sleep, a server restart), a **Reconnec
 **Browse and edit files on a server**
 While a terminal is logged in over SSH, the Files panel lists that server's folders and follows the terminal as you `cd`. Click a file to open it in a pop-up over the terminal; text files can be edited and saved back (⌘S). **Expand** moves the file into a pane beside the terminal, and images open as pictures. If the file changed on the server since you opened it, Terminus asks before overwriting. This reads files over a second, background SSH connection, so it needs key-based login (an ssh key or ssh-agent); password-only servers cannot be browsed.
 
+**Browser tools on servers**
+Settings → Browser profiles → **Servers (SSH)** lists every server your open terminals are logged in to, with an Install button for each (and a prompt the first time Claude starts on a server). Install copies the small `terminus-browser` command to the server and adds it to Claude Code there, so Claude on the server can drive a browser tab on your Mac while you watch. While you stay logged in, a private connection carries the requests back to your Mac; it closes when you leave the server. Needs key-based login and Node.js on the server. Programs on the server running as your user could use that connection while it is open, so Remove undoes everything.
+
 **Claude on a server**
 The character and the working/finished status follow Claude Code running on a server too, including servers whose Claude shows a half-circle spinner instead of dots.
 

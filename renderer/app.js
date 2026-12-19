@@ -284,6 +284,13 @@ function offerIntegration(kind) {
   offered.add(kind);
   setTimeout(() => api.invoke('integ:offer', kind), 4000);
 }
+const offeredRemote = new Set();
+function offerRemote(t) {
+  const h = t.remote.host;
+  if (offeredRemote.has(h) || settings.agentBrowser === false || (settings.remoteDeclined || []).includes(h) || (settings.remoteBrowser || {})[h]) return;
+  offeredRemote.add(h);
+  setTimeout(() => api.invoke('rbrowser:offer', t.id), 4000);
+}
 // a tab a coding agent is allowed to drive (the `terminus-browser` command): marked clearly, and the user can take it back at any time
 function setAgent(tab, on) {
   tab.agent = !!on;
@@ -314,10 +321,13 @@ function agentReveal(id, from) {
   if (S.active === g.id && !S.web && g.panes.includes(id)) return; // already visible in a split
   S.active = g.id; showWeb(id);
 }
+// a request from a server (over the forwarded socket) has no terminal id: use the terminal that is in front
+const termInFront = () => { const g = activeGroup(), t = g && tabs.get(g.focus); return t && !isBrowser(t) ? t.id : ''; };
 api.on('webctl:open', (req, url, profile, from) => {
+  from = from || termInFront();
   openBrowser(url, { profile: PROF_RE.test(profile || '') ? profile : '', beside: from }).then((tab) => { setAgent(tab, true); api.send('webctl:opened', req, tab.id); });
 });
-api.on('webctl:show', (id, from) => { const t = tabs.get(id); if (t && isBrowser(t)) agentReveal(id, from); });
+api.on('webctl:show', (id, from) => { const t = tabs.get(id); if (t && isBrowser(t)) agentReveal(id, from || termInFront()); });
 api.on('webctl:release', (id) => { const t = tabs.get(id); if (t && isBrowser(t) && t.agent) setAgent(t, false); });
 async function profileMenu(tab) {
   const names = ['', ...(settings.profiles || [])];
@@ -1363,6 +1373,7 @@ api.on('tab:info', ({ id, proc, cwd, claude, kube, cName, cId, cFlags, agent, ag
   const t = tabs.get(id);
   if (!t || isBrowser(t)) return;
   if (claude || agent) offerIntegration(agent || 'claude');
+  if (claude && !agent && t.remote && t.remote.host) offerRemote(t); // Claude started on a server
   if (claude && !seenClaude) { seenClaude = true; itz.emit('claude-seen'); }
   if (cId && /^[0-9a-f-]{36}$/i.test(cId)) { t.cId = cId; t.cName = cName || ''; if (cFlags !== undefined) t.cFlags = validFlags(cFlags); } // keep the last known session after Claude exits
   if (claude) { t.stopped = false; t.cCwd = cwd; if (goodTitle(t.osc)) t.lastOsc = t.osc; }
