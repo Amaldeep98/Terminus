@@ -592,6 +592,58 @@ function notePane(t) {
   return p;
 }
 
+// ------------------------------------------------------------------ helpers (subagents) under a terminal
+// When Claude Code starts helpers in a terminal, each one shows under that terminal in the list with its own character, a short
+// description and a bar (real progress when the helper keeps a to-do list, otherwise a moving bar while it works). Hover for details.
+const agHat = (t, aid) => {
+  t.subHat = t.subHat || {};
+  if (t.subHat[aid]) return t.subHat[aid];
+  const n = window.MASCOT.count, used = new Set([t.hat, ...Object.values(t.subHat)]);
+  let k = 0; for (const ch of aid) k = (k * 31 + ch.charCodeAt(0)) % n;
+  for (let i = 0; i < n && used.has('c' + k); i++) k = (k + 1) % n;
+  return (t.subHat[aid] = 'c' + k);
+};
+const fmtDur = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + 's' : s < 3600 ? Math.floor(s / 60) + 'm ' + (s % 60) + 's' : Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm'; };
+function subGroup(t) {
+  const box = document.createElement('div');
+  box.className = 'subgrp'; box.dataset.sid = t.id;
+  t.subs.forEach((s) => {
+    const r = document.createElement('div');
+    r.className = 'sag' + (s.done ? ' done' : '') + (s.bg ? ' bg' : ''); r.dataset.aid = s.id;
+    const pct = s.done ? 100 : s.prog >= 0 ? Math.round(s.prog * 100) : -1;
+    r.innerHTML = `<span class="sico">${window.mascot(s.done ? 'cheer' : 'work', agHat(t, s.id), 'ag' + s.id)}</span><div class="stx"><div class="sttl">${esc(s.desc || s.type)}</div><div class="sprog${pct < 0 ? ' ind' : ''}"><i style="width:${pct < 0 ? 40 : pct}%"></i></div></div>`;
+    r.onmouseenter = () => subTip(t, s.id, r);
+    r.onmouseleave = () => document.querySelector('.subtip')?.remove();
+    box.appendChild(r);
+  });
+  return box;
+}
+function subTip(t, aid, anchor) {
+  document.querySelector('.subtip')?.remove();
+  const s = (t.subs || []).find((x) => x.id === aid); if (!s) return;
+  const tip = document.createElement('div'); tip.className = 'subtip'; tip.dataset.aid = aid;
+  const fill = () => {
+    const cur = (t.subs || []).find((x) => x.id === aid) || s, el = cur.done ? (cur.ended && cur.start ? cur.ended - cur.start : 0) : cur.start ? Date.now() - cur.start : 0;
+    tip.innerHTML = `<div class="th"><b>${esc(cur.type)}</b>${cur.bg ? '<em>background</em>' : ''}<span class="grow"></span><small>${esc(cur.model)}</small></div>` +
+      (cur.desc ? `<div class="td">${esc(cur.desc)}</div>` : '') +
+      `<div class="tl">${cur.done ? '<span class="ok">Finished</span>' : '<span class="run">Working</span>'}${el ? ' · ' + fmtDur(el) : ''} · ${cur.tools} tool call${cur.tools === 1 ? '' : 's'}</div>` +
+      (!cur.done && cur.now ? `<div class="tn">Now: ${esc(cur.now)}</div>` : cur.done && cur.now ? `<div class="tn">Last: ${esc(cur.now)}</div>` : '') +
+      (cur.todos ? `<div class="tt">${cur.todos.map((x) => `<div class="${x.s}"><i>${x.s === 'done' ? '✓' : x.s === 'doing' ? '▸' : '○'}</i>${esc(x.t)}</div>`).join('')}</div>` : '<div class="tx">No to-do list from this helper, so there is no exact percentage.</div>');
+  };
+  fill(); document.body.appendChild(tip);
+  const r = anchor.getBoundingClientRect(), h = tip.offsetHeight;
+  tip.style.left = Math.max(8, r.left - tip.offsetWidth - 10) + 'px'; tip.style.top = Math.max(8, Math.min(innerHeight - h - 8, r.top - 6)) + 'px';
+  const iv = setInterval(() => { if (!tip.isConnected) clearInterval(iv); else fill(); }, 1000);
+}
+api.on('tab:agents', ({ id, list }) => {
+  const t = tabs.get(id); if (!t || isBrowser(t)) return;
+  const had = !!(t.subs && t.subs.length);
+  t.subs = Array.isArray(list) ? list.slice(0, 12) : [];
+  const box = document.querySelector(`.subgrp[data-sid="${id}"]`);
+  if (!!t.subs.length !== had || (t.subs.length && !box)) { renderSide(); return; }
+  if (box) { box.replaceWith(subGroup(t)); }
+});
+
 // ------------------------------------------------------------------ files on a server
 // While a terminal is logged in to a server, the Files panel lists that server's folders. Clicking a file there opens it here:
 // a pop-up over the terminal (drag it by its title), or a pane beside the terminal. Text files can be edited and saved back.
@@ -957,6 +1009,7 @@ function renderSide() {
       dragPend = false; render();
     };
     list.appendChild(d);
+    if (!isBrowser(t) && t.subs && t.subs.length) list.appendChild(subGroup(t)); // the terminal grows to show its helpers
   });
 }
 setInterval(() => document.querySelectorAll('.item .when').forEach((w) => { w.textContent = relWhen(+w.dataset.la); }), 30000);

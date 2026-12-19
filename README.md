@@ -74,6 +74,9 @@ While a terminal is logged in over SSH, the Files panel lists that server's fold
 **Browser tools on servers**
 Settings → Browser profiles → **Servers (SSH)** lists every server your open terminals are logged in to, with an Install button for each (and a prompt the first time Claude starts on a server). Install copies the small `terminus-browser` command to the server and adds it to Claude Code there, so Claude on the server can drive a browser tab on your Mac while you watch. While you stay logged in, a private connection carries the requests back to your Mac; it closes when you leave the server. Needs key-based login and Node.js on the server. Programs on the server running as your user could use that connection while it is open, so Remove undoes everything.
 
+**Helpers (subagents) under the terminal**
+When Claude Code starts helpers in a terminal, including background ones, the terminal grows in the list and shows each helper under it with its own character, a short description and a bar. The bar is real progress when the helper keeps a to-do list, and a moving bar while it works otherwise. Hover a helper to see its type and model, how long it has run, how many tool calls it made, what it is doing now, and its to-do list. Finished helpers stay for a few seconds and then disappear. This reads the helper files Claude Code writes under `~/.claude/projects` on your Mac; helpers of Claude running on a server are not shown yet.
+
 **Claude on a server**
 The character and the working/finished status follow Claude Code running on a server too, including servers whose Claude shows a half-circle spinner instead of dots.
 

@@ -56,6 +56,7 @@ require('./integrations')({ APP_ICON, ipcMain, BrowserWindow, dialog, BIN, HOME,
 
 const ssh = require('./ssh')({ ipcMain, ptys, send: (...a) => send(...a), getSettings: () => features.getSettings(), changed: () => { for (const id of wins.keys()) send(id, 'state:poke'); scheduleSave(); } }); // ssh details changed: the windows send their layout so it is saved with them
 const remotefs = require('./remotefs')({ ipcMain, ptys, ssh });
+require('./subagents')({ ptys, send: (...a) => send(...a) });
 require('./remotebrowser')({ ipcMain, BrowserWindow, dialog, APP_ICON, ptys, ssh, remotefs, DATA, getSettings: () => features.getSettings(), patchSettings: (p) => features.patchSettings(p), app });
 function send(winId, ch, ...args) {
   const w = wins.get(winId);

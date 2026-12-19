@@ -485,3 +485,29 @@ body.dragging webview{pointer-events:none}
 
 .term-host:has(.sbar) .rbar{display:none}
 .notep .phead{display:flex}
+
+/* helpers (subagents) under a terminal */
+.subgrp{margin:-3px 8px 8px 26px;padding:2px 0 2px 8px;border-left:2px solid var(--line2);display:flex;flex-direction:column;gap:2px}
+.sag{display:flex;align-items:center;gap:8px;padding:3px 6px;border-radius:8px;cursor:default}
+.sag:hover{background:var(--bg4)}
+.sag .sico{width:24px;height:24px;flex:none;display:grid;place-items:center}
+.sag .sico svg,.sag .sico .mc{width:24px!important;height:24px!important;max-height:24px}
+.sag .sico{overflow:hidden}
+.sag .stx{flex:1;min-width:0}
+.sag .sttl{font-size:11.5px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sag.done .sttl{color:var(--mute)}
+.sag .sprog{height:3px;border-radius:2px;background:var(--ov2);margin-top:4px;overflow:hidden;position:relative}
+.sag .sprog i{display:block;height:100%;background:var(--accent);border-radius:2px;transition:width .4s}
+.sag.done .sprog i{background:#3ddc97}
+.sag .sprog.ind i{position:absolute;animation:sagslide 1.3s ease-in-out infinite}
+@keyframes sagslide{0%{left:-40%}100%{left:100%}}
+.subtip{position:fixed;z-index:95;width:310px;background:var(--bg2);border:1px solid var(--line2);border-radius:11px;box-shadow:0 12px 34px rgba(0,0,0,.5);padding:10px 12px;font-size:12px;pointer-events:none}
+.subtip .th{display:flex;align-items:center;gap:7px}.subtip .th .grow{flex:1}.subtip .th small{color:var(--mute)}
+.subtip .th em{font-style:normal;font-size:10px;color:#8b7cff;border:1px solid #8b7cff;border-radius:6px;padding:0 5px}
+.subtip .td{margin-top:5px;color:var(--text);line-height:1.45}
+.subtip .tl{margin-top:7px;color:var(--mute)}.subtip .tl .ok{color:#3ddc97}.subtip .tl .run{color:#ffb454}
+.subtip .tn{margin-top:4px;color:var(--mute);font-family:ui-monospace,Menlo,monospace;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.subtip .tt{margin-top:8px;border-top:1px solid var(--line);padding-top:6px;display:flex;flex-direction:column;gap:3px}
+.subtip .tt div{display:flex;gap:6px;color:var(--mute)}.subtip .tt .done{color:var(--dim);text-decoration:line-through}.subtip .tt .doing{color:var(--text)}
+.subtip .tt i{font-style:normal;width:12px;flex:none}
+.subtip .tx{margin-top:8px;color:var(--dim);font-size:11px}
