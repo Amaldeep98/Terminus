@@ -73,14 +73,23 @@ module.exports = function ssh({ ipcMain, ptys, send, getSettings, changed = () =
 
   function command(l) {
     const a = l.args.join(' ');
-    if (!l.interactive || !okDir(l.dir)) return 'ssh ' + a;
+    if (!l.interactive) return 'ssh ' + a;
+    if (!okDir(l.dir)) {
+      if (!l.claude) return 'ssh ' + a;
+      // The folder was never learned (a prompt we could not read) but Claude was running: go to the folder of the
+      // server's most recently used Claude session, so "Resume Claude" continues the one that was open.
+      const sh = 'f=$(ls -t "$HOME"/.claude/projects/*/*.jsonl 2>/dev/null | head -1); ' +
+        '[ -n "$f" ] && d=$(grep -m1 -o \'"cwd":"[^"\\\\]*"\' "$f" | head -1 | cut -d\'"\' -f4) && [ -d "$d" ] && cd "$d"; ' +
+        'exec "${SHELL:-/bin/sh}" -l';
+      return `ssh -t ${a} ${sq('sh -c ' + sq(sh))}`;
+    }
     // start the same login shell, already in the folder the user was in
     return `ssh -t ${a} ${sq(`cd ${dirExpr(l.dir)} 2>/dev/null; exec "\${SHELL:-/bin/sh}" -l`)}`;
   }
 
   const promptLike = (tail) => {
     const last = tail.slice(tail.lastIndexOf('\n') + 1);
-    return /[$#%>] ?$/.test(last) && !/(pass(word|phrase)|verification|code|\(yes\/no[^)]*\)\?)[^\n]*$/i.test(last);
+    return /[$#%>❯➜λ»›→⟩▶] *$/.test(last.replace(/\u00a0/g, ' ')) && !/(pass(word|phrase)|verification|code|\(yes\/no[^)]*\)\?)[^\n]*$/i.test(last);
   };
 
   function ended(rec, now) {
