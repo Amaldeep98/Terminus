@@ -74,6 +74,14 @@ While a terminal is logged in over SSH, the Files panel lists that server's fold
 **Browser tools on servers**
 Settings → Browser profiles → **Servers (SSH)** lists every server your open terminals are logged in to, with an Install button for each (and a prompt the first time Claude starts on a server). Install copies the small `terminus-browser` command to the server and adds it to Claude Code there, so Claude on the server can drive a browser tab on your Mac while you watch. While you stay logged in, a private connection carries the requests back to your Mac; it closes when you leave the server. Needs key-based login and Node.js on the server. Programs on the server running as your user could use that connection while it is open, so Remove undoes everything.
 
+**Preview: pictures from Claude, in a pop-up**
+Claude Code cannot show images in a terminal. Every terminal row has a **picture button** (it shows a number when pictures are waiting; the old move button is gone, use right-click → Move to Group / Window). Claude shows you a picture by running `terminus-browser preview <file>` (or the `terminus_preview` tool), and browser screenshots it takes are added too. The pop-up opens by itself when a picture arrives in the terminal you are looking at, and lists earlier ones. Click a picture to enlarge it; **Use in chat** puts its file path into the prompt so you can send it with your next message, **Copy** copies the picture, and **⧉ Expand** moves the whole panel beside the terminal. Pictures are checked (PNG, JPEG, GIF, WebP, up to 10 MB), stored under `~/.terminus/previews` and removed after 14 days or when the terminal is closed. Install puts a `terminus-preview` skill next to the browser tools (Settings → Browser profiles: Claude Code on this Mac, and each server under Servers (SSH)), so "preview it" just works, on this Mac and over SSH. Servers that have an older copy show an **Update** button.
+*Benefit: you can finally see what Claude made, without leaving the terminal.*
+
+**Paste and drop pictures into a terminal on a server**
+⌘V with a picture on the clipboard (and no text), or dropping a file on a terminal, sends it to the server over your ssh login (`~/.terminus-remote/pasted`, mode 600, removed after 2 days) and types its path into the prompt, which Claude Code reads as an attachment. On this Mac it types the file path of a saved copy. Pictures from the Preview panel are sent the same way with **Use in chat**.
+*Benefit: attach screenshots to a Claude session running on a server, which a normal paste cannot do.*
+
 **Helpers (subagents) under the terminal**
 When Claude Code starts helpers in a terminal, including background ones, the terminal grows in the list and shows each helper under it with its own character, a short description and a bar. The bar is real progress when the helper keeps a to-do list, and a moving bar while it works otherwise. Hover a helper to see its type and model, how long it has run, how many tool calls it made, what it is doing now, and its to-do list. Finished helpers stay for a few seconds and then disappear. This reads the helper files Claude Code writes under `~/.claude/projects` on your Mac; helpers of Claude running on a server are not shown yet.
 
@@ -137,8 +145,9 @@ Add your logins in Settings → Logins; a shortcut from your shell setup works a
 **Per-terminal secrets**
 Add a key and value to a terminal. Clicking the key copies a short note and the path of a temporary file holding the value, never the value
 itself, so you can paste it to an agent without exposing the secret. Values live in memory only and the files are removed when you close the
-terminal or quit.
-*Benefit: agents can use a secret without it appearing in a chat.*
+terminal or quit. On a terminal that is logged in to a server over SSH, copying a key also creates that file **on the server** (mode 600, in
+`~/.terminus-remote/secrets`, over your own ssh login), so the path you paste actually exists where the agent runs. It is removed when you delete the key or close the terminal (a leftover from a dropped connection is cleaned up on the next write after a day).
+*Benefit: agents can use a secret without it appearing in a chat, on this Mac or on a server.*
 
 ### Built for DevOps
 
@@ -201,6 +210,7 @@ Inside any Terminus terminal, `terminus-browser help` lists the browser commands
 ## Security and privacy
 
 - Secrets are kept in memory only. Temporary files are created with owner-only permissions and removed on close, quit and next launch.
+- Preview pictures arrive over the same private socket, are checked by their real bytes and size, and are stored with owner-only permissions. Files you paste or drop into a server terminal go only to that server, over your own ssh login.
 - Browser control uses a private socket and a random token that only your user account can read, and it can be turned off in Settings.
 - Installing the browser tools into an agent adds one entry and leaves the rest of that agent's settings untouched, with a backup of the original file.
 - Updates are downloaded over HTTPS from this repository only, checked against a SHA-256 hash and a code signature check before they replace the app.

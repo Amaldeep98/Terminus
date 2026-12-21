@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const { SKILL } = require('./skill');
 
 module.exports = ({ APP_ICON, ipcMain, BrowserWindow, dialog, BIN, HOME, getSettings, patchSettings }) => {
   const NAME = 'terminus-browser';
@@ -31,12 +32,22 @@ module.exports = ({ APP_ICON, ipcMain, BrowserWindow, dialog, BIN, HOME, getSett
     } catch (e) { return { ok: false, error: e.message }; }
     return { ok: true };
   }
+  // the skill that tells Claude Code how to show a picture in the Preview panel (only ever our own folder)
+  const SKILL_DIR = path.join(HOME, '.claude', 'skills', 'terminus-preview');
+  function skill(add) {
+    try {
+      if (add) { fs.mkdirSync(SKILL_DIR, { recursive: true }); fs.writeFileSync(path.join(SKILL_DIR, 'SKILL.md'), SKILL, { mode: 0o644 }); }
+      else fs.rmSync(SKILL_DIR, { recursive: true, force: true });
+    } catch {}
+  }
+  setTimeout(() => { try { if (installed('claude')) skill(true); } catch {} }, 3000); // keep an installed copy up to date
   async function change(kind, add) {
     if (!AGENTS[kind]) return { ok: false, error: 'unknown agent' };
     if (kind === 'claude') {
       const r = await shell(add ? 'claude mcp add --scope user terminus-browser -- "$0" mcp' : 'claude mcp remove --scope user terminus-browser');
       if (!r.ok) return { ok: false, error: r.msg || 'The claude command failed.' };
     } else { const r = edit(kind, add); if (!r.ok) return r; }
+    if (kind === 'claude') skill(add);
     return installed(kind) === add ? { ok: true } : { ok: false, error: 'The change did not take effect.' };
   }
   const status = () => Object.entries(AGENTS).map(([kind, a]) => ({ kind, label: a.label, present: a.present(), installed: installed(kind) }));
@@ -51,7 +62,7 @@ module.exports = ({ APP_ICON, ipcMain, BrowserWindow, dialog, BIN, HOME, getSett
     const win = BrowserWindow.fromWebContents(e.sender);
     const r = await dialog.showMessageBox(win, {
       icon: APP_ICON, type: 'question', buttons: ['Install', 'Not now'], defaultId: 0, cancelId: 1, message: `Let ${a.label} use the Terminus browser?`,
-      detail: `This adds a small tool server called "terminus-browser" to ${a.label}'s settings, so it can open pages and click, type and scroll in a Terminus browser tab while you watch. You can remove it any time in Settings → Browser profiles.`,
+      detail: `This adds a small tool server called "terminus-browser" to ${a.label}'s settings, so it can open pages and click, type and scroll in a Terminus browser tab while you watch. For Claude Code it also adds a small skill that lets Claude show you pictures in the Preview panel. You can remove it any time in Settings → Browser profiles.`,
       checkboxLabel: `Don't ask again for ${a.label}`,
     });
     if (r.response === 0) {

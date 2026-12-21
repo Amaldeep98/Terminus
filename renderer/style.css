@@ -390,9 +390,6 @@ body.dragging webview{pointer-events:none}
 .edrow .dl{display:flex;gap:6px;flex:none;font:600 11px ui-monospace,Menlo,monospace}
 .edrow .dl i{font-style:normal}.edrow .dl .a{color:#3fb950}.edrow .dl .d{color:#f85149}.edrow .dl .bn{color:var(--dim)}
 
-.item .mvbtn{display:none;align-items:center;border:0;background:transparent;color:var(--mute);height:20px;padding:0 4px;border-radius:6px;cursor:pointer}
-.item:hover .mvbtn{display:inline-flex}
-.item .mvbtn:hover{background:var(--ov2);color:var(--text)}
 
 /* resume-Claude button inside a terminal */
 .term-host{position:relative}
@@ -511,3 +508,36 @@ body.dragging webview{pointer-events:none}
 .subtip .tt div{display:flex;gap:6px;color:var(--mute)}.subtip .tt .done{color:var(--dim);text-decoration:line-through}.subtip .tt .doing{color:var(--text)}
 .subtip .tt i{font-style:normal;width:12px;flex:none}
 .subtip .tx{margin-top:8px;color:var(--dim);font-size:11px}
+
+/* previews */
+.item .pvbtn{display:none;align-items:center;gap:2px;border:0;background:transparent;color:var(--mute);height:20px;padding:0 4px;border-radius:6px;cursor:pointer}
+.item:hover .pvbtn,.item .pvbtn.has{display:inline-flex}
+.item .pvbtn.has{color:#4aa8ff}
+.item .pvbtn i{font-style:normal;font-size:10px;font-weight:600}
+.item .pvbtn:hover{background:var(--ov2);color:var(--text)}
+.pvpop{position:fixed;z-index:79;width:520px;height:420px;min-width:300px;min-height:200px;max-width:92vw;max-height:88vh;resize:both;overflow:hidden;background:var(--bg2);border:1px solid var(--line2);border-top:3px solid #4aa8ff;border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.5);font-size:12px;display:flex}
+.pvv{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;width:100%}
+.pvh{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);cursor:grab;user-select:none}
+.pvp .pvh{cursor:default}
+.pvh b{font-weight:600}
+.pvh small{color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:50%}
+.pvh .grow,.pvbar .grow{flex:1}
+.pvh button,.pvbar button{border:0;background:transparent;color:var(--mute);cursor:pointer;border-radius:6px;padding:2px 7px;font-size:12px}
+.pvh button:hover,.pvbar button:hover{background:var(--ov2);color:var(--text)}
+.pvp{background:var(--bg2);display:flex}
+.pvb{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto}
+.pvm{padding:26px 22px;color:var(--mute);line-height:1.6}.pvm small{color:var(--mute);opacity:.8}
+.pvgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;padding:10px}
+.pvcell{border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--bg);cursor:pointer;display:flex;flex-direction:column}
+.pvcell:hover{border-color:#4aa8ff}
+.pvth{height:100px;display:flex;align-items:center;justify-content:center;background:repeating-conic-gradient(var(--ov2) 0 25%,transparent 0 50%) 0 0/14px 14px}
+.pvth img{max-width:100%;max-height:100%;object-fit:contain}
+.pvcap{padding:5px 8px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pvsub{display:flex;align-items:center;gap:4px;padding:3px 6px 6px 8px;color:var(--mute);font-size:11px}.pvsub span{flex:1}
+.pvsub button{border:1px solid var(--line2);background:transparent;color:var(--mute);border-radius:6px;font-size:11px;padding:0 6px;cursor:pointer}
+.pvsub button:hover{color:var(--text);border-color:#4aa8ff}
+.pvbar{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid var(--line)}
+.pvbar .pvn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46%}.pvbar .pvn small{color:var(--mute);margin-left:6px}
+.pvbar button.pri{background:#4aa8ff;color:#06121f;font-weight:600}.pvbar button.pri:hover{background:#6bb9ff;color:#06121f}
+.pvbig{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:10px;background:var(--bg)}
+.pvbig img{max-width:100%;max-height:100%;object-fit:contain;cursor:grab}

@@ -49,13 +49,15 @@ const badges = new Map();
 let quitting = false;
 const changes = require('./changes')({ ipcMain });
 const features = require('./features')({ changes, ipcMain, BrowserWindow, shell, app, wins, ready, DATA, HOME, ptyPids: () => [...ptys.values()].map((r) => [r.p.pid, r.id]) });
-const webctl = require('./webcontrol')({ ipcMain, BrowserWindow, webContents: require('electron').webContents, DATA, BIN, getSettings: () => features.getSettings() });
+const previews = require('./previews')({ ipcMain, BrowserWindow, clipboard, nativeImage, DATA, ptys });
+const webctl = require('./webcontrol')({ ipcMain, BrowserWindow, webContents: require('electron').webContents, DATA, BIN, getSettings: () => features.getSettings(), previews });
 const APP_ICON = nativeImage.createFromPath(path.join(__dirname, 'icon.png')); // dialogs show our icon, not whatever the system has cached
 const logins = require('./logins')({ ipcMain, pty, BIN, HOME, getSettings: () => features.getSettings() });
 require('./integrations')({ APP_ICON, ipcMain, BrowserWindow, dialog, BIN, HOME, getSettings: () => features.getSettings(), patchSettings: (p) => features.patchSettings(p) });
 
 const ssh = require('./ssh')({ ipcMain, ptys, send: (...a) => send(...a), getSettings: () => features.getSettings(), changed: () => { for (const id of wins.keys()) send(id, 'state:poke'); scheduleSave(); } }); // ssh details changed: the windows send their layout so it is saved with them
 const remotefs = require('./remotefs')({ ipcMain, ptys, ssh });
+const remoteput = require('./remoteput')({ ipcMain, ptys, ssh, remotefs, vault, previews });
 require('./subagents')({ ptys, send: (...a) => send(...a) });
 require('./remotebrowser')({ ipcMain, BrowserWindow, dialog, APP_ICON, ptys, ssh, remotefs, DATA, getSettings: () => features.getSettings(), patchSettings: (p) => features.patchSettings(p), app });
 function send(winId, ch, ...args) {
@@ -407,9 +409,9 @@ ipcMain.on('notify', (e, { title, body, tab }) => {
 app.on('will-quit', () => { vault.sweep(); webctl.stop(); logins.killAll(); });
 ipcMain.handle('vault:list', (e, vid) => ({ keys: vault.keys(vid) }));
 ipcMain.handle('vault:set', (e, { vid, key, value }) => vault.set(vid, key, value));
-ipcMain.handle('vault:del', (e, { vid, key }) => vault.del(vid, key));
+ipcMain.handle('vault:del', (e, { vid, key }) => { remoteput.dropSecret(vid, key); return vault.del(vid, key); });
 ipcMain.handle('vault:path', (e, { vid, key }) => vault.fileFor(vid, key));
-ipcMain.handle('vault:drop', (e, vid) => { vault.dropAll(vid); return true; });
+ipcMain.handle('vault:drop', (e, vid) => { remoteput.dropAll(vid); vault.dropAll(vid); return true; });
 ipcMain.on('pty:touch', (e, id) => { const r = ptys.get(id); if (r) r.lastIO = Date.now(); }); // selecting a tab counts as using it
 ipcMain.on('badge', (e, n) => { badges.set(winFromEvent(e).id, n); updateBadge(); });
 function updateBadge() {

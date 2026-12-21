@@ -224,6 +224,7 @@ function baseTab(id, o) {
 
 function makeTab(id, o = {}) {
   const tab = baseTab(id, o);
+  tab.npv = 0; api.invoke('preview:list', id).then((l) => { if (l && l.length) { tab.npv = l.length; try { renderSide(); } catch {} } }).catch(() => {});
   tab.term = new Terminal({ ...termOpts(), cursorBlink: true, scrollback: 20000, allowProposedApi: true, macOptionIsMeta: false });
   tab.fit = new FitAddon();
   tab.term.loadAddon(tab.fit);
@@ -265,6 +266,7 @@ function normUrl(s) {
   return 'https://www.google.com/search?q=' + encodeURIComponent(s);
 }
 const SVG = {
+  img: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="2"/><circle cx="5.8" cy="6.2" r="1.2"/><path d="M2.5 12l3.4-3.4 2.4 2.4 2-2L13.5 12"/></svg>',
   move: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h9M9 3l2.5 2.5L9 8M13.5 10.5h-9M7 8l-2.5 2.5L7 13"/></svg>',
   note: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2.5h10v7.5l-3.5 3.5H3z"/><path d="M9.5 13.5V10H13"/></svg>',
   key: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.2" cy="10.8" r="2.7"/><path d="M7.2 8.8 13.5 2.5M11 5l2 2M9.2 6.8l1.5 1.5"/></svg>',
@@ -483,7 +485,7 @@ function removeTab(id, { kill = true } = {}) {
   if (!tab) return;
   const g = groupOf(id);
   if (isBrowser(tab)) { try { api.send('web:lock', tab.wv.getWebContentsId(), null); api.send('web:gone', tab.id); } catch {} tab.host.remove(); }
-  else { if (kill) { api.send('pty:kill', id); api.invoke('vault:drop', tab.vid); } tab.term.dispose(); }
+  else { if (kill) { api.send('preview:forget', id); api.invoke('vault:drop', tab.vid).finally(() => api.send('pty:kill', id)); } tab.term.dispose(); }
   tabs.delete(id);
   if (S.web === id) S.web = null;
   if (g) {
@@ -530,7 +532,7 @@ function paneFocused(id) {
   if (!g) return;
   if (g.focus !== id || S.active !== g.id) { g.focus = id; S.active = g.id; touch(id); }
   if (tabs.get(id)?.unseen) clearUnseen(id);
-  paintFocus(); renderSide(); emitCwd(); rfSync();
+  paintFocus(); renderSide(); emitCwd(); rfSync(); pvSync();
 }
 function clearUnseen(id) {
   const t = tabs.get(id);
@@ -754,6 +756,145 @@ function rfPane(t) {
   return p;
 }
 
+// ------------------------------------------------------------------ previews (pictures the agent wants you to see)
+const pvCache = new Map(); // "tab/id" -> data URL
+const pvImg = async (t, it) => { const k = t.id + '/' + it.id; if (!pvCache.has(k)) pvCache.set(k, await api.invoke('preview:read', t.id, it.id)); return pvCache.get(k); };
+const pvWhere = (t) => (t.remote && t.remote.host ? t.remote.host : 'this Mac');
+const shq = (p) => String(p).replace(/([^\w\/.@+-])/g, '\\$1'); // a path the shell reads as one word
+async function pvOpen(t, sel) {
+  t.pv = t.pv || { open: false, split: false, sel: null, items: [] };
+  t.pv.items = await api.invoke('preview:list', t.id); t.npv = t.pv.items.length;
+  t.pv.open = true; t.pv.sel = sel && t.pv.items.some((x) => x.id === sel) ? sel : null;
+  if (focusedTab() !== t) selectTab(t.id);
+  if (t.pv.split) { render(); pvRefresh(t); } else { document.querySelector('.pvpop')?.remove(); pvSync(); }
+  renderSide();
+}
+function pvClose(t) { if (!t.pv) return; const was = t.pv.split; t.pv.open = false; t.pv.split = false; document.querySelector('.pvpop')?.remove(); if (was) render(); focusTerm(t.id); }
+function pvToggle(t) { if (t.pv && t.pv.open) pvClose(t); else pvOpen(t); }
+async function pvUse(t, it) { // put the picture's path (on the machine the terminal is on) into the prompt, so the agent there can read it
+  let p;
+  if (t.remote && t.remote.host) {
+    itz.toast(`Sending to ${t.remote.host}…`);
+    const r = await api.invoke('preview:toRemote', { id: t.id, tab: t.id, pid: it.id });
+    if (!r.ok) { itz.toast(r.error || 'Could not send it'); return; }
+    p = r.path;
+  } else p = await api.invoke('preview:path', t.id, it.id);
+  if (!p) { itz.toast('The picture is gone'); return; }
+  pasteInto(t, p, 'Added the picture to the prompt. Press Enter to send it with your message.');
+}
+function pasteInto(t, p, msg) { t.term.paste(shq(p) + ' '); focusTerm(t.id); if (msg) itz.toast(msg); }
+// a file or picture from this Mac (pasted or dropped) into a terminal: on a server it is uploaded first, so the agent there can open it
+async function sendBlob(t, name, b64) {
+  if (t.remote && t.remote.host) {
+    itz.toast(`Sending ${name} to ${t.remote.host}…`);
+    const r = await api.invoke('remote:upload', { id: t.id, name, b64 });
+    if (!r.ok) { itz.toast(r.error || 'Could not send it'); return; }
+    pasteInto(t, r.path, `Sent to ${t.remote.host}. Its path is in the prompt.`);
+  } else {
+    const p = await api.invoke('paste:save', { name, b64 });
+    if (!p) { itz.toast('Could not save it'); return; }
+    pasteInto(t, p, 'Its path is in the prompt.');
+  }
+}
+const toB64 = async (file) => { const u8 = new Uint8Array(await file.arrayBuffer()); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const ago = (ts) => { const s = Math.max(0, (Date.now() - ts) / 1000); return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : Math.floor(s / 86400) + ' d ago'; };
+function pvView(t) {
+  const P = t.pv, v = document.createElement('div');
+  v.className = 'pvv'; v.dataset.id = t.id;
+  const sel = P.sel && P.items.find((x) => x.id === P.sel);
+  v.innerHTML = `<div class="pvh"><b>Previews</b><small>${esc(pvWhere(t))}</small><span class="grow"></span>` +
+    `<button data-a="split" title="${P.split ? 'Back to a pop-up' : 'Expand beside the terminal'}">${P.split ? '⊟' : '⧉'}</button><button data-a="close" title="Close">✕</button></div><div class="pvb"></div>`;
+  const body = v.querySelector('.pvb');
+  if (!P.items.length) body.innerHTML = '<div class="pvm">Nothing here yet.<br><small>When Claude shows you a picture (or a browser screenshot), it lands here. Ask it to “preview” something.</small></div>';
+  else if (sel) {
+    body.innerHTML = `<div class="pvbar"><button data-a="back">← All</button><span class="pvn" title="${esc(sel.caption || sel.name)}">${esc(sel.caption || sel.name)} <small>${ago(sel.ts)}</small></span><span class="grow"></span>` +
+      `<button class="pri" data-a="use" title="Put this picture in the prompt of this terminal">Use in chat</button><button data-a="copy" title="Copy the picture">Copy</button><button data-a="del" title="Delete">Delete</button></div><div class="pvbig"><img draggable="true" alt=""></div>`;
+    const im = body.querySelector('img'); pvImg(t, sel).then((u) => { if (u) im.src = u; });
+    im.ondragstart = (e) => e.dataTransfer.setData('text/pv', t.id + '|' + sel.id);
+  } else {
+    const grid = document.createElement('div'); grid.className = 'pvgrid';
+    for (const it of P.items) {
+      const c = document.createElement('div'); c.className = 'pvcell'; c.dataset.i = it.id;
+      c.innerHTML = `<div class="pvth"><img draggable="true" alt=""></div><div class="pvcap" title="${esc(it.caption || it.name)}">${esc(it.caption || it.name)}</div><div class="pvsub"><span>${ago(it.ts)}</span><button data-a="use" title="Put this picture in the prompt">Use</button><button data-a="del" title="Delete">✕</button></div>`;
+      const im = c.querySelector('img'); pvImg(t, it).then((u) => { if (u) im.src = u; });
+      im.ondragstart = (e) => e.dataTransfer.setData('text/pv', t.id + '|' + it.id);
+      grid.appendChild(c);
+    }
+    body.appendChild(grid);
+  }
+  v.onclick = async (e) => {
+    const b = e.target.closest('button'), cell = e.target.closest('.pvcell'), a = b && b.dataset.a, id = (cell && cell.dataset.i) || P.sel, it = P.items.find((x) => x.id === id);
+    if (a === 'close') pvClose(t);
+    else if (a === 'split') { P.split = !P.split; document.querySelector('.pvpop')?.remove(); if (P.split) selectTab(t.id); else render(); }
+    else if (a === 'back') { P.sel = null; pvRefresh(t); }
+    else if (a === 'use' && it) pvUse(t, it);
+    else if (a === 'copy' && it) itz.toast((await api.invoke('preview:copy', t.id, it.id)) ? 'Picture copied' : 'Could not copy it');
+    else if (a === 'del' && it) { await api.invoke('preview:del', t.id, it.id); pvCache.delete(t.id + '/' + it.id); P.items = P.items.filter((x) => x.id !== it.id); t.npv = P.items.length; if (P.sel === it.id) P.sel = null; pvRefresh(t); renderSide(); }
+    else if (cell && !b) { P.sel = cell.dataset.i; pvRefresh(t); }
+  };
+  return v;
+}
+function pvRefresh(t) { document.querySelectorAll(`.pvv[data-id="${t.id}"]`).forEach((old) => old.parentNode.replaceChild(pvView(t), old)); }
+function pvPopup(t) {
+  const pop = document.createElement('div');
+  pop.className = 'pvpop'; pop.dataset.id = t.id;
+  const r = $('#stage').getBoundingClientRect(), pos = t.pv.pos || { x: Math.max(8, r.right - 540), y: r.top + 50 };
+  pop.style.left = pos.x + 'px'; pop.style.top = pos.y + 'px';
+  pop.appendChild(pvView(t));
+  document.body.appendChild(pop);
+  pop.addEventListener('mousedown', (e) => { // drag by the title bar
+    const h = e.target.closest('.pvh'); if (!h || e.target.closest('button')) return;
+    const ox = e.clientX - pop.offsetLeft, oy = e.clientY - pop.offsetTop;
+    const mv = (m) => { pop.style.left = Math.max(0, Math.min(innerWidth - 80, m.clientX - ox)) + 'px'; pop.style.top = Math.max(0, Math.min(innerHeight - 40, m.clientY - oy)) + 'px'; };
+    const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); if (t.pv) t.pv.pos = { x: pop.offsetLeft, y: pop.offsetTop }; };
+    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+    e.preventDefault();
+  });
+}
+function pvSync() { // the pop-up belongs to the focused terminal; other terminals keep theirs closed or open in the background
+  const ft = focusedTab(), want = ft && !isBrowser(ft) && ft.pv && ft.pv.open && !ft.pv.split ? ft : null, old = document.querySelector('.pvpop');
+  if (old && (!want || old.dataset.id !== want.id)) old.remove();
+  if (want && !document.querySelector('.pvpop')) pvPopup(want);
+}
+function pvPane(t) {
+  const p = document.createElement('div');
+  p.className = 'pane pvp'; p.dataset.pid = t.id; p.style.flex = '1.1 1 0';
+  p.appendChild(pvView(t));
+  return p;
+}
+api.on('preview:route', (req) => api.send('preview:routed', req, termInFront()));
+api.on('preview:new', async (tab, it) => {
+  const t = tabs.get(tab); if (!t || isBrowser(t)) return;
+  t.npv = (t.npv || 0) + 1;
+  if (t.pv && t.pv.items) t.pv.items.unshift(it);
+  if (focusedTab() === t) pvOpen(t, it.id); // you are looking at this terminal: show it at once
+  else { itz.toast(`New picture in “${tabName(t)}”`); renderSide(); }
+});
+// ⌘V with a picture on the clipboard (and no text): send it where the agent can read it; otherwise paste the text
+async function pasteClip(t, term) {
+  const img = await api.invoke('clip:image');
+  if (img) return sendBlob(t, 'pasted-image.' + img.ext, img.b64);
+  term.paste(await api.invoke('clip:read'));
+}
+// files from Finder, or a picture dragged out of the Preview panel, dropped on a terminal
+(() => {
+  const st = document.getElementById('stage');
+  const paneTab = (e) => { const p = e.target.closest && e.target.closest('.pane[data-id]'); const t = p ? tabs.get(p.dataset.id) : focusedTab(); return t && !isBrowser(t) ? t : null; };
+  const mine = (e) => { const ty = e.dataTransfer && e.dataTransfer.types; return ty && (ty.includes('Files') || ty.includes('text/pv')); };
+  st.addEventListener('dragover', (e) => { if (mine(e) && paneTab(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }, true);
+  st.addEventListener('drop', async (e) => {
+    if (!mine(e)) return;
+    const t = paneTab(e); if (!t) return;
+    e.preventDefault(); e.stopPropagation();
+    const pvd = e.dataTransfer.getData('text/pv');
+    if (pvd) { const [tab, id] = pvd.split('|'), src = tabs.get(tab); const it = src && src.pv && src.pv.items.find((x) => x.id === id); if (it) { if (src === t) pvUse(t, it); else itz.toast('Drop it on the terminal it belongs to'); } return; }
+    for (const f of [...e.dataTransfer.files].slice(0, 5)) {
+      if (t.remote && t.remote.host) { if (f.size > 25 * 1024 * 1024) { itz.toast(f.name + ' is larger than 25 MB'); continue; } await sendBlob(t, f.name, await toB64(f)); }
+      else { const p = window.terminus.pathOf(f); if (p) pasteInto(t, p); }
+    }
+  }, true);
+})();
+
 // ------------------------------------------------------------------ split / unsplit
 async function split(dir) {
   const g = activeGroup();
@@ -809,7 +950,7 @@ function render() {
   S.groups.forEach(fixPanes);
   if (lastActive !== S.active) { S.web = null; lastActive = S.active; } // switching group shows that group's terminals
   if (S.web && !tabs.has(S.web)) S.web = null;
-  renderTop(); renderSide(); renderStage(); badge(); emitCwd(); globeState(); rfSync();
+  renderTop(); renderSide(); renderStage(); badge(); emitCwd(); globeState(); rfSync(); pvSync();
 }
 // ---- top-right browser chip: shows ONE browser (the one in view, else the last used); click = list them all
 function webTabs() { return [...tabs.values()].filter(isBrowser); }
@@ -986,8 +1127,8 @@ function renderSide() {
     const icon = mc ? window.mascot(mstate, t.hat, id, ak) : t.work === 'working' ? '<span class="spin"></span>' : isBrowser(t) ? (t.pinned ? SVG.pin : SVG.globe) : t.claude ? SVG.claude : SVG.term;
     const kube = !isBrowser(t) && t.kube ? `<div class="kube${/prod|prd|live/i.test(t.kube) ? ' prod' : ''}" title="kubectl context for this terminal only">⎈ ${esc(t.kube)}</div>` : '';
     d.innerHTML = `<span class="ico">${icon}</span><div class="txt"><div class="ttl">${esc(tabName(t))}</div><div class="sub">${esc(tabSub(t))}</div>${t.cName && claudeHere(t) ? `<div class="cname" title="Claude session name (set with /rename)">✻ ${esc(t.cName)}</div>` : ''}${kube}</div>` +
-      (t.unseen ? '<span class="ndot"></span>' : '') + `<span class="when" data-la="${t.la}">${relWhen(t.la)}</span>` + `<button class="mvbtn" title="Move to another group or window">${SVG.move}</button>` + (isBrowser(t) ? '' : `<button class="nbtn${noteHas(t) ? ' has' : ''}" title="Note for this terminal">${SVG.note}</button><button class="kbtn${t.nkeys ? ' has' : ''}" title="Secrets for this terminal (kept in memory only; Claude only gets the name and a temp-file path)">${SVG.key}${t.nkeys ? `<i>${t.nkeys}</i>` : ''}</button>`) + `<button class="x" title="Close">✕</button>`;
-    d.onclick = (e) => { if (e.target.closest('.x')) closeTab(id); else if (e.target.closest('.mvbtn')) { e.stopPropagation(); moveMenu(t); } else if (e.target.closest('.nbtn')) { e.stopPropagation(); notePop(t); } else if (e.target.closest('.kbtn')) { e.stopPropagation(); varsPop(t, e.target.closest('.kbtn')); } else selectTab(id); };
+      (t.unseen ? '<span class="ndot"></span>' : '') + `<span class="when" data-la="${t.la}">${relWhen(t.la)}</span>` + `` + (isBrowser(t) ? '' : `<button class="pvbtn${t.npv ? ' has' : ''}" title="Pictures shown by Claude in this terminal">${SVG.img}${t.npv ? `<i>${t.npv}</i>` : ''}</button><button class="nbtn${noteHas(t) ? ' has' : ''}" title="Note for this terminal">${SVG.note}</button><button class="kbtn${t.nkeys ? ' has' : ''}" title="Secrets for this terminal (kept in memory only; Claude only gets the name and a temp-file path)">${SVG.key}${t.nkeys ? `<i>${t.nkeys}</i>` : ''}</button>`) + `<button class="x" title="Close">✕</button>`;
+    d.onclick = (e) => { if (e.target.closest('.x')) closeTab(id); else if (e.target.closest('.pvbtn')) { e.stopPropagation(); pvToggle(t); } else if (e.target.closest('.nbtn')) { e.stopPropagation(); notePop(t); } else if (e.target.closest('.kbtn')) { e.stopPropagation(); varsPop(t, e.target.closest('.kbtn')); } else selectTab(id); };
     d.oncontextmenu = (e) => { e.preventDefault(); tabMenu(t); };
     d.ondragstart = (e) => { e.dataTransfer.setData('text/tab', id); e.dataTransfer.effectAllowed = 'move'; dragHold = true; };
     d.ondragover = (e) => { if (e.dataTransfer.types.includes('text/tab')) { e.preventDefault(); d.classList.add('dropbefore'); } };
@@ -1035,7 +1176,7 @@ let stageKey = '';
 function renderStage() {
   const st = $('#stage');
   const g = activeGroup();
-  const key = g ? [g.id, g.dir, ...g.panes.map((id) => id + (tabs.get(id)?.note?.split ? '+n' : '') + (tabs.get(id)?.rf?.split ? '+f' : ''))].join('|') : '';
+  const key = g ? [g.id, g.dir, ...g.panes.map((id) => id + (tabs.get(id)?.note?.split ? '+n' : '') + (tabs.get(id)?.rf?.split ? '+f' : '') + (tabs.get(id)?.pv?.split ? '+p' : ''))].join('|') : '';
   if (key === stageKey && st.children.length) { updateHeads(); paintFocus(); requestAnimationFrame(() => { fitAll(); placeWebs(); }); return; }
   stageKey = key;
   [...tabs.values()].forEach((t) => !isBrowser(t) && t.host.parentNode && t.host.parentNode.removeChild(t.host));
@@ -1062,6 +1203,7 @@ function renderStage() {
       st.appendChild(p);
       if (!isBrowser(t) && t.note && t.note.split) { st.appendChild(gutterless()); st.appendChild(notePane(t)); }
       if (!isBrowser(t) && t.rf && t.rf.split) { st.appendChild(gutterless()); st.appendChild(rfPane(t)); }
+      if (!isBrowser(t) && t.pv && t.pv.open && t.pv.split) { st.appendChild(gutterless()); st.appendChild(pvPane(t)); }
     });
   }
   requestAnimationFrame(() => { fitAll(); placeWebs(); });
@@ -1206,7 +1348,7 @@ async function varsPop(t, btn) {
     pop.innerHTML = `<div class="vh"><b>Variables</b><small>${esc(tabName(t))}</small></div>` +
       (keys.length ? keys.map((k) => `<div class="vrow" data-k="${esc(k)}"><button class="vk" title="Click to copy the name and a one-off temp file path (never the value)">${esc(k)}</button><span class="vv">••••••••</span><button class="vx" title="Delete">✕</button></div>`).join('') : '<div class="vempty">Nothing added yet.</div>') +
       `<form class="vadd" autocomplete="off"><input class="vkey" placeholder="NAME" spellcheck="false" autocapitalize="off"><input class="vval" type="password" placeholder="value" spellcheck="false"><button type="submit">Add</button></form>` +
-      `<div class="vnote ${note && note.err ? 'err' : ''}">${esc(note ? note.msg : 'Click a name to copy it for the chat. Claude gets the name and a temp-file path, never the value. Values are kept in memory only: they are gone when you quit Terminus.')}</div>` +
+      `<div class="vnote ${note && note.err ? 'err' : ''}">${esc(note ? note.msg : 'Click a name to copy it for the chat. Claude gets the name and a temp-file path, never the value. Values are kept in memory only on this Mac. On a server, the file is created there when you copy a name, and removed when you delete the key or close the tab.')}</div>` +
       (keys.length ? '<div class="vhint">Click a name to copy it with the path of a one-off temp file that holds the value.</div>' : '');
   };
   draw(info.keys);
@@ -1221,9 +1363,12 @@ async function varsPop(t, btn) {
     const row = e.target.closest('.vrow'), b = e.target.closest('button');
     if (!b) return;
     if (b.classList.contains('vk')) {
-      const f = await api.invoke('vault:path', { vid: t.vid, key: row.dataset.k });
+      const remote = t.remote && t.remote.host;
+      let f;
+      if (remote) { itz.toast(`Putting ${row.dataset.k} on ${remote}…`); const r3 = await api.invoke('vault:remotePath', { id: t.id, vid: t.vid, key: row.dataset.k }); if (r3 && r3.error) { itz.toast(r3.error); return; } f = r3 && r3.path; }
+      else f = await api.invoke('vault:path', { vid: t.vid, key: row.dataset.k });
       if (!f) { itz.toast('Could not create the temp file'); return; }
-      api.send('clip:write', secretText(row.dataset.k, f)); itz.toast(`Copied ${row.dataset.k} + its temp file path — paste it in the chat`);
+      api.send('clip:write', secretText(row.dataset.k, f)); itz.toast(`Copied ${row.dataset.k} + its temp file path${remote ? ' on ' + remote : ''} — paste it in the chat`);
     }
     else if (b.classList.contains('vx')) { const r2 = await api.invoke('vault:del', { vid: t.vid, key: row.dataset.k }); sync(r2.keys, { msg: `Deleted ${row.dataset.k} and its temp file.` }); }
   };
@@ -1234,22 +1379,6 @@ async function varsPop(t, btn) {
     if (r2.error) { const n = pop.querySelector('.vnote'); n.textContent = r2.error; n.classList.add('err'); return; }
     sync(r2.keys, { msg: `${key} saved. Click its name to copy it for the chat.` });
   };
-}
-// click the arrows on a row: pick the group (or window) to send this terminal to
-async function moveMenu(t) {
-  const g = groupOf(t.id), wins = await api.invoke('win:list');
-  const r = await api.invoke('ctx', [
-    { label: 'Move to group', enabled: false },
-    ...S.groups.map((x) => ({ label: (x === g ? '✓  ' : '      ') + x.name, id: 'g:' + x.id, enabled: x !== g })),
-    { label: '＋  New group…', id: 'g:new' },
-    ...(wins.length ? [{ type: 'separator' }, { label: 'Move to window', enabled: false }] : []),
-    { label: '      New window', id: 'w:new' },
-    ...wins.map((w) => ({ label: '      ' + w.title, id: 'w:' + w.id })),
-  ]);
-  if (!r) return;
-  if (r === 'g:new') { const ng = newGroup('New group'); moveToGroup(t.id, ng.id); }
-  else if (r.startsWith('g:')) moveToGroup(t.id, r.slice(2));
-  else if (r.startsWith('w:')) sendTabs([t.id], r.slice(2) === 'new' ? 'new' : +r.slice(2), { name: g.name, color: g.color });
 }
 async function tabMenu(t) {
   const g = groupOf(t.id);
@@ -1534,7 +1663,7 @@ api.on('cmd', async (name, arg) => {
     case 'unsplit': unsplit(); break;
     case 'rename-tab': if (t) renameTab(t, document.querySelector('.item.active .ttl')); break;
     case 'copy': if (term && term.hasSelection()) api.send('clip:write', term.getSelection()); break;
-    case 'paste': if (term) term.paste(await api.invoke('clip:read')); break;
+    case 'paste': if (term) pasteClip(t, term); break;
     case 'clear': term?.clear(); break;
     case 'toggle-side': toggleSide(); break;
     case 'font': fontSize = arg === 0 ? settings.fontSize : Math.max(9, Math.min(30, fontSize + arg)); tabs.forEach((x) => { if (x.term) x.term.options.fontSize = fontSize; }); fitAll(); break;

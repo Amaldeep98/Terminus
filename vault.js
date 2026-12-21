@@ -31,6 +31,7 @@ module.exports = () => {
 
   return {
     keys, sweep,
+    valueOf: (vid, key) => (okId(vid) && db[vid] && KEY_RE.test(key || '') && typeof db[vid][key] === 'string' ? db[vid][key] : null), // for main-process code only; never returned to a window
     set(vid, key, value) {
       if (!okId(vid)) return { error: 'bad terminal id' };
       if (!KEY_RE.test(key || '')) return { error: 'Name must be letters, digits and _ and not start with a digit' };

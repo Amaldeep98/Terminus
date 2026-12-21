@@ -9,6 +9,7 @@ const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { SKILL, VERSION } = require('./skill');
 
 module.exports = function remotebrowser({ ipcMain, BrowserWindow, dialog, APP_ICON, ptys, ssh, remotefs, DATA, getSettings, patchSettings, app }) {
   const CLI = path.join(__dirname, 'webcli.js');
@@ -55,6 +56,9 @@ module.exports = function remotebrowser({ ipcMain, BrowserWindow, dialog, APP_IC
       '[ -s "$d/webcli.js" ] || { echo "ERR could not write the tool"; exit 2; }',
       'printf \'#!/bin/sh\\nexec "%s" "%s/webcli.js" "$@"\\n\' "$NODE" "$d" > "$d/terminus-browser" && chmod 755 "$d/terminus-browser"',
       'mkdir -p "$HOME/.local/bin" && ln -sf "$d/terminus-browser" "$HOME/.local/bin/terminus-browser"',
+      // the skill that tells Claude how to show a picture (~/.claude/skills is where Claude Code looks for skills)
+      'mkdir -p "$HOME/.claude/skills/terminus-preview" && cat > "$HOME/.claude/skills/terminus-preview/SKILL.md" <<\'' + tag + 'S\'', SKILL, tag + 'S',
+      `printf '%s\\n' '${VERSION}' > "$d/version"`,
       'if [ -n "$CL" ]; then',
       '  "$CL" mcp remove --scope user terminus-browser >/dev/null 2>&1',
       '  if out=$("$CL" mcp add --scope user terminus-browser -- "$d/terminus-browser" mcp 2>&1); then echo "MCP yes"; else echo "MCP no $out"; fi',
@@ -67,6 +71,7 @@ module.exports = function remotebrowser({ ipcMain, BrowserWindow, dialog, APP_IC
     const mcp = /^MCP (yes|none|no)/m.exec(s);
     const c = ssh.conn(rec); if (c) { const p = { ...installed() }; p[c.host] = true; patchSettings({ remoteBrowser: p }); }
     const b = await startBridge(rec);
+    const bb = c && bridges.get(keyOf(c)); if (bb) bb.outdated = false;
     return { ok: true, claude: mcp && mcp[1] === 'yes' ? 'added' : mcp && mcp[1] === 'none' ? 'missing' : 'failed', bridge: b.ok ? 'up' : 'down', bridgeError: b.error || '' };
   }
 
@@ -74,7 +79,7 @@ module.exports = function remotebrowser({ ipcMain, BrowserWindow, dialog, APP_IC
     const c = ssh.conn(rec); if (!c) return { ok: false, error: 'Not connected.' };
     const r = await remotefs.run(rec, remotefs.script(...PRELUDE,
       '[ -n "$CL" ] && "$CL" mcp remove --scope user terminus-browser >/dev/null 2>&1',
-      '[ -L "$HOME/.local/bin/terminus-browser" ] && rm -f "$HOME/.local/bin/terminus-browser"', 'rm -rf "$d"', 'echo OK'));
+      '[ -L "$HOME/.local/bin/terminus-browser" ] && rm -f "$HOME/.local/bin/terminus-browser"', 'rm -rf "$HOME/.claude/skills/terminus-preview"', 'rm -rf "$d"', 'echo OK'));
     stopBridge(keyOf(c));
     const p = { ...installed() }; delete p[c.host]; patchSettings({ remoteBrowser: p });
     return r.error ? { ok: false, error: r.error } : { ok: true };
@@ -89,7 +94,8 @@ module.exports = function remotebrowser({ ipcMain, BrowserWindow, dialog, APP_IC
     let token = ''; try { token = fs.readFileSync(TOKEN, 'utf8').trim(); } catch {}
     if (!/^[0-9a-f]{20,}$/.test(token)) { b.state = 'down'; return { ok: false, error: 'The browser service is not running.' }; }
     const home = await remotefs.run(rec, remotefs.script('d="$HOME/.terminus-remote"', '[ -d "$d" ] || { echo "ERR not installed"; exit 2; }',
-      `printf '%s\\n' '${token}' > "$d/web.token" && chmod 600 "$d/web.token"`, 'rm -f "$d/web.sock"', 'echo "HOME $HOME"'));
+      `printf '%s\\n' '${token}' > "$d/web.token" && chmod 600 "$d/web.token"`, 'rm -f "$d/web.sock"', 'echo "HOME $HOME"', 'echo "VER $(cat "$d/version" 2>/dev/null)"'));
+    b.outdated = !(home.out && new RegExp('^VER ' + VERSION + '$', 'm').test(home.out.toString()));
     const hm = home.out && /^HOME (\/.*)$/m.exec(home.out.toString());
     if (home.error || !hm) { b.state = 'down'; b.fail++; return { ok: false, error: home.error || 'Not installed on this server.' }; }
     const own = c.args.filter((t) => !/^-[tTvxXYAMNfqCg]+$/.test(t));
@@ -131,7 +137,7 @@ module.exports = function remotebrowser({ ipcMain, BrowserWindow, dialog, APP_IC
   const recOf = (id) => (typeof id === 'string' ? ptys.get(id) : null);
   ipcMain.handle('rbrowser:list', () => { // one entry per server the open terminals are logged in to
     const seen = new Map();
-    for (const l of live()) if (!seen.has(l.key)) { const b = bridges.get(l.key); seen.set(l.key, { id: l.rec.id, host: l.c.host, installed: !!installed()[l.c.host], bridge: b ? b.state : 'none', tabs: 0 }); }
+    for (const l of live()) if (!seen.has(l.key)) { const b = bridges.get(l.key); seen.set(l.key, { id: l.rec.id, host: l.c.host, installed: !!installed()[l.c.host], bridge: b ? b.state : 'none', outdated: !!(b && b.outdated), tabs: 0 }); }
     for (const l of live()) seen.get(l.key).tabs++;
     return [...seen.values()];
   });
@@ -145,7 +151,7 @@ module.exports = function remotebrowser({ ipcMain, BrowserWindow, dialog, APP_IC
     const win = BrowserWindow.fromWebContents(e.sender);
     const r = await dialog.showMessageBox(win, {
       icon: APP_ICON, type: 'question', buttons: ['Install', 'Not now'], defaultId: 0, cancelId: 1, message: `Let Claude Code on ${c.host} use the Terminus browser?`,
-      detail: `This copies a small command called "terminus-browser" to ${c.host} (into ~/.terminus-remote) and adds it to Claude Code there. While you are logged in, Claude on that server can open pages and click, type and scroll in a Terminus browser tab on this Mac while you watch. Programs on ${c.host} running as your user could do the same during that time. Restart Claude on the server afterwards to pick it up. Remove it any time in Settings → Browser profiles.`,
+      detail: `This copies a small command called "terminus-browser" to ${c.host} (into ~/.terminus-remote), adds it to Claude Code there, and adds a skill that lets Claude show pictures to you in the Preview panel. While you are logged in, Claude on that server can open pages and click, type and scroll in a Terminus browser tab on this Mac while you watch. Programs on ${c.host} running as your user could do the same during that time. Restart Claude on the server afterwards to pick it up. Remove it any time in Settings → Browser profiles.`,
       checkboxLabel: `Don't ask again for ${c.host}`,
     });
     if (r.response === 0) {
