@@ -12,7 +12,8 @@
 // this program gives the terminal back completely: it leaves its full-screen view, stops reading the keyboard and ignores
 // Ctrl-C (which then belongs to that command). When it ends, any key returns to the list.
 // Changes are limited to start / stop / reboot (EC2, RDS), ECS redeploy / desired count and Lambda invoke, each shown as
-// the exact command and run only after you type y. There is no terminate or delete anywhere.
+// the exact command and run only after you type y. Secrets and parameters can be read, changed and created, again only
+// after y. There is no terminate or delete anywhere.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -37,7 +38,7 @@ const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---------------------------------------------------------------- screen state
 let views = [], items = [], header = '', note = '', error = '', loginHint = null, selected = 0, top = 0;
 let busy = false, mode = 'list', dirty = false; // mode: list | menu | input | child | wait
-let loadId = 0, menu = null, inp = null;
+let loadId = 0, menu = null, inp = null, flash = ''; // flash: a message shown until the next key
 const cur = () => views[views.length - 1];
 
 function reload(select = 0) {
@@ -98,7 +99,7 @@ function draw() {
     for (let i = top; i < Math.min(items.length, top + n); i++) ls.push((i === selected ? '  ❯ ' : '    ') + items[i].text);
   }
   while (ls.length < 3 + n) ls.push('');
-  ls.push(items.length && !busy ? `  ${selected + 1}/${items.length}${header && note ? '   ' + note : ''}` : '');
+  ls.push(flash ? '  ' + flash : items.length && !busy ? `  ${selected + 1}/${items.length}${header && note ? '   ' + note : ''}` : '');
   ls.push(footer());
   frame(ls);
 }
@@ -106,7 +107,7 @@ function drawMenu() {
   const ls = [`  ⎈  termctl   ${crumbs(menu.name)}`, rule(), ''];
   menu.actions.forEach((x, n) => ls.push((n === menu.i && !inp ? '  ❯ ' : '    ') + x.label));
   ls.push('');
-  if (inp) { if (menu.msg) for (const l of String(menu.msg).split('\n')) ls.push('  ' + l); ls.push(`  ${inp.q}${inp.def ? ` [${inp.def}]` : ''}: ${inp.buf}▏`); if (inp.err) ls.push('  ' + inp.err); ls.push('', '  Enter confirm   Esc cancel'); }
+  if (inp) { if (menu.msg) for (const l of String(menu.msg).split('\n')) ls.push('  ' + l); ls.push(`  ${inp.q}${inp.def ? ` [${inp.def}]` : ''}: ${inp.secret ? '•'.repeat(Math.min(inp.buf.length, 40)) : inp.buf}▏`); if (inp.err) ls.push('  ' + inp.err); ls.push('', '  Enter confirm   Esc cancel'); }
   else { if (menu.msg) for (const l of String(menu.msg).split('\n')) ls.push('  ' + l); ls.push('  ↑↓ move   → or Enter choose   ← back'); }
   frame(ls);
 }
@@ -169,7 +170,7 @@ function showText(text) { // prints a table in the normal screen (so you can scr
   out('\n' + text + '\n'); finishChild('');
 }
 function say(msg) { if (menu) { menu.msg = msg; inp = null; mode = 'menu'; draw(); } }
-function ask(q, def, cb) { inp = { q, def, buf: '', err: '', cb }; mode = 'input'; draw(); }
+function ask(q, def, cb, secret) { inp = { q, def, secret, buf: '', err: '', cb }; mode = 'input'; draw(); }
 function confirmRun(desc, bin, argv) { // changes only run after the exact command is shown and you type y
   menu.msg = `Will run: ${bin} ${argv.join(' ')}`;
   ask(`${desc}. Type y to run it`, '', (v) => { if (v.trim().toLowerCase() === 'y') child(bin, argv); else menu.msg = 'Cancelled, nothing was changed.'; });
@@ -318,6 +319,8 @@ function serviceView(a) {
     ['ECS · Clusters  (services, tasks)', () => ecsClusters(a)],
     ['ECR · Repositories  (images)', () => ecrRepos(a)],
     ['Lambda · Functions  (details, logs, invoke)', () => lambdaList(a)],
+    ['Secrets Manager · Secrets  (read, edit, create)', () => secretsList(a)],
+    ['SSM · Parameter Store  (read, edit, create)', () => paramsList(a)],
     ['S3 · Buckets', () => s3Buckets(a)],
     ['RDS · Databases  (start, stop, reboot)', () => rdsInstances(a)],
     ['RDS · Aurora/Multi-AZ clusters', () => rdsClusters(a)],
@@ -718,9 +721,171 @@ function ecrImages(a, repo) {
     open: (it) => openMenu(it), actions: (it) => [{ label: 'Details (table)', go: details(async () => kvText(`Image ${it.name}`, it.raw)) }] });
 }
 
+
+// ---- Secrets Manager and SSM Parameter Store
+// A value never goes on a command line (other users could see it) and is never printed into the terminal's history:
+// it is shown inside the full-screen view, edited in a private temporary file (removed right after) and sent to the
+// aws CLI through such a file.
+const tmpDirs = new Set();
+function privateFile(name, text) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'termctl-')); tmpDirs.add(dir);
+  const file = path.join(dir, name); fs.writeFileSync(file, text, { mode: 0o600 });
+  return { file, remove() { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} tmpDirs.delete(dir); } };
+}
+async function awsSend(a, cmd, input) { // parameters (with the secret value) go through --cli-input-json from a private file
+  const f = privateFile('input.json', JSON.stringify(input));
+  try { return await aws(a, [...cmd, '--cli-input-json', 'file://' + f.file]); } finally { f.remove(); }
+}
+function editText(text, isJson, done) { // opens the editor on a private copy; done(newText) or done(null) if the editor failed
+  let cmd = (process.env.VISUAL || process.env.EDITOR || '').split(' ').filter(Boolean);
+  if (!cmd.length) cmd = [fs.existsSync('/usr/bin/nano') || fs.existsSync('/bin/nano') ? 'nano' : 'vi'];
+  if (/(^|\/)(n?vim?)$/.test(cmd[0])) cmd = [...cmd, '-n', '-i', 'NONE']; // no swap or history file holding the value
+  const f = privateFile(isJson ? 'value.json' : 'value.txt', text);
+  mode = 'child'; process.stdin.setRawMode(false); process.stdin.pause(); leaveScreen();
+  let ended = false;
+  const end = (ok, why) => {
+    if (ended) return; ended = true;
+    let after = null; if (ok) { try { after = fs.readFileSync(f.file, 'utf8'); } catch {} }
+    f.remove(); process.stdin.setRawMode(true); process.stdin.resume(); enterScreen(); mode = 'menu';
+    if (after === null) return say(why || 'The editor did not finish normally; nothing was saved.');
+    done(!text.endsWith('\n') && after.endsWith('\n') ? after.slice(0, -1) : after);
+  };
+  const p = spawn(cmd[0], [...cmd.slice(1), f.file], { stdio: 'inherit' });
+  p.on('error', () => end(false, `Could not start the editor “${cmd[0]}”. Set EDITOR to one that exists.`));
+  p.on('exit', (code) => end(code === 0));
+}
+function jsonShape(v) { // a JSON object/list that can be rewritten without changing it (very long numbers would lose digits)
+  if (/\d{16,}/.test(v)) return null;
+  try { const obj = JSON.parse(v); return obj && typeof obj === 'object' ? { obj, pretty: v.trim().includes('\n') } : null; } catch { return null; }
+}
+const writeJson = (shape, obj) => JSON.stringify(obj, null, shape.pretty ? 2 : 0);
+function confirmWrite(question, warn, fn, doneText) {
+  menu.msg = warn || '';
+  ask(`${question}. Type y to save`, '', (v) => {
+    if (v.trim().toLowerCase() !== 'y') { menu.msg = 'Cancelled, nothing was saved.'; return; }
+    const view = cur(); menu.msg = 'Saving…';
+    fn().then(() => { menu = null; inp = null; mode = 'list'; flash = doneText; if (cur() === view) reload(selected); else draw(); }).catch((e) => say(e.message));
+  });
+}
+
+const secretStore = (a) => ({
+  what: 'secret',
+  async read(name) { const r = await aws(a, ['secretsmanager', 'get-secret-value', '--secret-id', name]); return { value: r.SecretString ?? '', binary: r.SecretString === undefined, version: r.VersionId }; },
+  async write(name, value, base) {
+    if ((await this.read(name)).version !== base.version) throw new Error('Someone else changed this secret after you opened it. Nothing was saved; open it again.');
+    await awsSend(a, ['secretsmanager', 'put-secret-value'], { SecretId: name, SecretString: value });
+  },
+});
+const paramStore = (a) => ({
+  what: 'parameter',
+  async read(name) { const r = (await aws(a, ['ssm', 'get-parameter', '--name', name, '--with-decryption'])).Parameter; return { value: r.Value, version: r.Version, type: r.Type }; },
+  async write(name, value, base) {
+    if ((await this.read(name)).version !== base.version) throw new Error('Someone else changed this parameter after you opened it. Nothing was saved; open it again.');
+    // keep the parameter's own KMS key and description; without the key AWS would re-encrypt with its default one
+    const meta = ((await aws(a, ['ssm', 'describe-parameters', '--parameter-filters', `Key=Name,Values=${name}`])).Parameters || [])[0] || {};
+    await awsSend(a, ['ssm', 'put-parameter'], { Name: name, Value: value, Type: base.type, Overwrite: true, ...(base.type === 'SecureString' && meta.KeyId ? { KeyId: meta.KeyId } : {}), ...(meta.Description ? { Description: meta.Description } : {}) });
+  },
+});
+
+async function readFor(st, name) { say('Reading…'); try { const c = await st.read(name); if (c.binary) { say('This is a binary value; termctl cannot show or edit it.'); return null; } return c; } catch (e) { say(e.message); return null; } }
+function valueView(title, text) { // the value, wrapped, inside the full-screen view (not left in the scrollback)
+  const w = Math.max(20, cols() - 8), out_ = [];
+  for (const l of text.replace(/\t/g, '  ').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '·').split('\n')) { if (!l) out_.push(''); for (let i = 0; i < l.length; i += w) out_.push(l.slice(i, i + w)); }
+  return { title, open: () => {}, load: async () => ({ items: out_.map((t) => ({ text: t })), note: '← closes. The value is not kept in the terminal history.' }) };
+}
+function showValue(st, name) { return async () => { const c = await readFor(st, name); if (!c) return; const sh = jsonShape(c.value); menu = null; mode = 'list'; push(valueView('value of ' + name.split('/').pop(), sh ? JSON.stringify(sh.obj, null, 2) : c.value)); }; }
+function editValue(st, name) {
+  return async () => {
+    const c = await readFor(st, name); if (!c) return;
+    const sh = jsonShape(c.value), before = sh ? JSON.stringify(sh.obj, null, 2) : c.value;
+    editText(before, !!sh, (after) => {
+      if (after === before) return say('No changes.');
+      if (!after) return say('An empty value is not allowed; nothing was saved.');
+      let value = after, warn = '';
+      if (sh) { try { const o = JSON.parse(after); if (!sh.pretty && !/\d{16,}/.test(after)) value = JSON.stringify(o); } catch { warn = 'Warning: the old value was JSON and the new one is not valid JSON.'; } }
+      confirmWrite(`Save the new value of ${name}`, warn, () => st.write(name, value, c), `Saved ${name}.`);
+    });
+  };
+}
+function typeValue(st, name) { // one-line value typed (hidden) at a prompt
+  return async () => {
+    const c = await readFor(st, name); if (!c) return; menu.msg = '';
+    ask(`New value of ${name} (hidden)`, '', (v) => { if (!v) return 'Type a value, or Esc to cancel.'; confirmWrite(`Replace the value of ${name}`, '', () => st.write(name, v, c), `Saved ${name}.`); }, true);
+  };
+}
+
+function keysView(a, st, name) { // the keys of a JSON value, each shown or changed on its own
+  let base = null, sh = null;
+  const save = (obj, what) => confirmWrite(what, '', () => st.write(name, writeJson(sh, obj), base), `Saved ${name}.`);
+  const parseNew = (old, text) => { if (typeof old === 'string' || old === undefined) return { v: text }; try { return { v: JSON.parse(text) }; } catch { return { error: 'The old value is not a text value: enter valid JSON (number, true, false, object...).' }; } };
+  const setKey = (k, old) => (v) => { if (!v) return 'Type a value, or Esc to cancel.'; const p = parseNew(old, v); if (p.error) return p.error; save({ ...sh.obj, [k]: p.v }, `Change key ${k}`); };
+  return {
+    title: 'keys', account: a, empty: 'No keys.',
+    open: (it) => { openMenu(it); if (it.extra === 'new') menu.actions[0].go(); },
+    actions: (it) => {
+      if (it.extra === 'new') return [{ label: 'Add a key', go: () => ask('Name of the new key', '', (k) => { if (!k.trim()) return 'Type a name.'; if (Object.prototype.hasOwnProperty.call(sh.obj, k.trim())) return 'That key already exists.'; ask(`Value of ${k.trim()} (hidden)`, '', setKey(k.trim()), true); }) }];
+      const k = it.name, v = sh.obj[k], text = typeof v === 'string' ? v : JSON.stringify(v, null, 2);
+      return [
+        { label: 'Show value', go: () => { menu = null; mode = 'list'; push(valueView(k, text)); } },
+        { label: 'Change value (type it, hidden)', go: () => ask(`New value of ${k} (hidden)`, '', setKey(k, v), true) },
+        { label: 'Change value in the editor', go: () => editText(text, typeof v !== 'string', (after) => { if (after === text) return say('No changes.'); const p = parseNew(v, after); if (p.error) return say(p.error); save({ ...sh.obj, [k]: p.v }, `Change key ${k}`); }) }];
+    },
+    async load() {
+      base = await st.read(name); sh = base.binary ? null : jsonShape(base.value);
+      if (!sh || Array.isArray(sh.obj)) throw new Error('This value is not a JSON object with keys. Use “Show value” or “Edit” instead.');
+      const keys = Object.keys(sh.obj), t = fmtTable(['Key', 'Value'], keys.map((k) => [k, '••••••••']));
+      return { items: [...keys.map((k, i) => ({ text: t.lines[i], name: k })), { text: '＋ Add a key', name: 'new key', extra: 'new' }], header: t.header };
+    },
+  };
+}
+
+function newValue(q, cb) { // value for something new: typed hidden, or left empty to write it in the editor
+  ask(`${q} (hidden; leave empty to use the editor)`, '', (v) => { if (v) return cb(v); menu.msg = 'Opening the editor…'; setImmediate(() => editText('', false, (t) => (t ? cb(t) : say('Empty value; nothing was created.')))); }, true);
+}
+function createSecret(a) {
+  return () => ask('Name of the new secret', '', (n) => {
+    const name = n.trim(); if (!/^[A-Za-z0-9/_+=.@-]{1,512}$/.test(name)) return 'Use letters, digits and / _ + = . @ -';
+    newValue('Value', (value) => confirmWrite(`Create secret ${name}`, '', () => awsSend(a, ['secretsmanager', 'create-secret'], { Name: name, SecretString: value }), `Created ${name}.`));
+  });
+}
+function createParam(a) {
+  return () => ask('Name of the new parameter (like /app/db/url)', '', (n) => {
+    const name = n.trim(); if (!/^[A-Za-z0-9_./-]{1,1011}$/.test(name)) return 'Use letters, digits and _ . / -';
+    ask('Type: 1 SecureString (encrypted), 2 String, 3 StringList', '1', (t) => {
+      const type = { 1: 'SecureString', 2: 'String', 3: 'StringList' }[t.trim()]; if (!type) return 'Enter 1, 2 or 3.';
+      newValue('Value', (value) => confirmWrite(`Create ${type} ${name}`, '', () => awsSend(a, ['ssm', 'put-parameter'], { Name: name, Value: value, Type: type, Overwrite: false }), `Created ${name}.`));
+    });
+  });
+}
+
+const valueActions = (a, st, name) => [
+  { label: 'Show value', go: showValue(st, name) },
+  { label: 'Keys (for JSON: show or change one key)', go: () => { menu = null; mode = 'list'; push(keysView(a, st, name)); } },
+  { label: 'Edit value in the editor', go: editValue(st, name) },
+  { label: 'Replace value (type it, hidden)', go: typeValue(st, name) },
+];
+function secretsList(a) {
+  const st = secretStore(a);
+  const v = listView({ title: 'Secrets', account: a, headers: ['Secret', 'Last changed', 'Rotation', 'Description'],
+    fetch: async () => [{ cells: ['＋ New secret', '', '', ''], name: 'new secret', extra: 'new' }, ...(await aws(a, ['secretsmanager', 'list-secrets'])).SecretList.sort((x, y) => x.Name.localeCompare(y.Name)).map((x) => ({ cells: [x.Name, when(x.LastChangedDate), x.RotationEnabled ? 'on' : '', x.Description || ''], raw: x, name: x.Name }))],
+    open: (it) => { openMenu(it); if (it.extra === 'new') menu.actions[0].go(); },
+    actions: (it) => (it.extra === 'new' ? [{ label: 'Create a secret', go: createSecret(a) }] : [...valueActions(a, st, it.name),
+      { label: 'Details (table)', go: details(async () => kvText(`Secret ${it.name}`, await aws(a, ['secretsmanager', 'describe-secret', '--secret-id', it.name]))) }]) });
+  return v;
+}
+function paramsList(a) {
+  const st = paramStore(a);
+  return listView({ title: 'Parameters', account: a, headers: ['Parameter', 'Type', 'Version', 'Modified'],
+    fetch: async () => [{ cells: ['＋ New parameter', '', '', ''], name: 'new parameter', extra: 'new' }, ...(await aws(a, ['ssm', 'describe-parameters'])).Parameters.sort((x, y) => x.Name.localeCompare(y.Name)).map((x) => ({ cells: [x.Name, x.Type, x.Version, when(x.LastModifiedDate)], raw: x, name: x.Name }))],
+    open: (it) => { openMenu(it); if (it.extra === 'new') menu.actions[0].go(); },
+    actions: (it) => (it.extra === 'new' ? [{ label: 'Create a parameter', go: createParam(a) }] : [...valueActions(a, st, it.name),
+      { label: 'Details (table)', go: details(async () => kvText(`Parameter ${it.name}`, it.raw)) },
+      { label: 'History (versions)', go: details(async () => gridText(`Versions of ${it.name}`, ['Version', 'Modified', 'By'], (await aws(a, ['ssm', 'get-parameter-history', '--name', it.name, '--no-with-decryption'])).Parameters.map((h) => [h.Version, when(h.LastModifiedDate), h.LastModifiedUser || '']))) }]) });
+}
+
 // ================================================================ top menu
 function topMenu() {
-  return menuView('', [{ text: 'Kubernetes  (kubectl: contexts, namespaces, pods, logs, exec)', go: () => push(k8sRoot()) }, { text: 'AWS  (accounts, regions, EC2, VPC, load balancers, S3, RDS, ECS, EKS, ECR, Lambda, DynamoDB, SQS, SNS, CloudFront, IAM, Logs, Route 53)', go: () => push(awsRoot()) }]);
+  return menuView('', [{ text: 'Kubernetes', go: () => push(k8sRoot()) }, { text: 'AWS', go: () => push(awsRoot()) }]);
 }
 
 // ================================================================ menu / keys
@@ -738,10 +903,11 @@ function openItem() { const v = cur(), it = items[selected]; if (!it || busy || 
 function back() { if (views.length > 1) pop(); }
 function key(k) {
   const n = k.n;
+  flash = '';
   if (mode === 'wait') { menu = null; inp = null; mode = 'list'; enterScreen(); if (dirty) reload(selected); else draw(); return; }
   if (mode === 'input') {
     if (n === 'ctrlc' || n === 'esc') { inp = null; mode = 'menu'; return draw(); }
-    if (n === 'enter') { const e = inp.cb(inp.buf || inp.def); if (e) { inp.err = e; draw(); } else if (mode === 'input') { inp = null; mode = 'menu'; draw(); } return; }
+    if (n === 'enter') { const asked = inp, e = asked.cb(asked.buf || asked.def); if (e) { asked.err = e; draw(); } else if (inp === asked && mode === 'input') { inp = null; mode = 'menu'; draw(); } return; }
     if (n === 'backspace') inp.buf = [...inp.buf].slice(0, -1).join('');
     else if (n === 'char') inp.buf += k.ch;
     inp.err = ''; return draw();
@@ -761,7 +927,7 @@ function key(k) {
   if (error) { if (k.ch === 'l' && loginHint) { dirty = true; return child('aws', ['sso', 'login', ...(loginHint.profile ? ['--profile', loginHint.profile] : [])]); } return; }
   if (k.ch === 'R') return popTo('region');
   if ((k.ch === 'a' || k.ch === ' ') && cur().actions) return openMenu();
-  if (k.ch === 'd' && cur().actions && items[selected]) { openMenu(); if (menu && /^Details/.test(menu.actions[0].label)) menu.actions[0].go(); return; }
+  if (k.ch === 'd' && cur().actions && items[selected]) { openMenu(); const d = menu && menu.actions.find((x) => /^Details/.test(x.label)); if (d) d.go(); return; }
   if (n === 'up' || k.ch === 'k') move(-1);
   else if (n === 'down' || k.ch === 'j') move(1);
   else if (n === 'pgup') move(-bodyRows());
@@ -798,7 +964,7 @@ process.stdin.on('data', (chunk) => {
 // Ctrl-C is a plain key while we own the terminal; while another command runs it belongs to that command (and must not end this program).
 process.on('SIGINT', () => { if (mode !== 'child') finish(); });
 for (const s of ['SIGTERM', 'SIGHUP']) process.on(s, finish);
-process.on('exit', () => { try { process.stdin.setRawMode(false); } catch {} out(CSI + '?25h' + CSI + '?1049l'); });
+process.on('exit', () => { for (const d of tmpDirs) { try { fs.rmSync(d, { recursive: true, force: true }); } catch {} } try { process.stdin.setRawMode(false); } catch {} out(CSI + '?25h' + CSI + '?1049l'); });
 process.on('uncaughtException', (e) => { try { process.stdin.setRawMode(false); } catch {} out(CSI + '?25h' + CSI + '?1049l'); console.error('termctl: ' + (e && e.message || e)); process.exit(1); });
 process.on('unhandledRejection', (e) => { try { process.stdin.setRawMode(false); } catch {} out(CSI + '?25h' + CSI + '?1049l'); console.error('termctl: ' + (e && e.message || e)); process.exit(1); });
 process.stdout.on('resize', () => { top = 0; draw(); });
