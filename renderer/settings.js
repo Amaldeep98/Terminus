@@ -267,7 +267,7 @@ function browserProfiles() {
     <label class="frow2"><span><b>Browser profile agents open pages in</b><small>“Agent” keeps agent browsing separate from your own logins. Choose Default to let agents use the sites you are already signed in to.</small></span><select id="agprof"></select></label>
     <div class="form"><button class="btn" id="agcopy">Copy a one-line instruction for an agent</button></div>
     <p class="muted">Install the browser tools into an agent so it finds them on its own. This adds one entry, <code>terminus-browser</code>, to that agent’s settings (for Claude Code also the <code>terminus-preview</code> skill, so it can show you pictures in the Preview panel).</p><div class="clist" id="aglist"></div>
-    <h3>Servers (SSH)</h3><p class="muted">Terminals that are logged in to a server over SSH are listed here. Install puts the <code>terminus-browser</code> command on that server, adds it to Claude Code there (browser tools) and adds the <code>terminus-preview</code> skill, so Claude on the server can drive a browser tab on this Mac while you watch and show you pictures in the Preview panel. Pasting or dropping a picture into a terminal on a server also works without installing anything: it is sent to <code>~/.terminus-remote/pasted</code> on that server. It needs key-based login and Node.js on the server. While you stay logged in, a private connection carries the requests back to this Mac. Programs on the server running as your user could use it too during that time; Remove undoes everything.</p><div class="clist" id="srvlist"></div></div>`);
+    <h3>Servers (SSH)</h3><p class="muted">Terminals that are logged in to a server over SSH are listed here. Install the browser tools to let Claude on the server control this Mac's browser. Install <code>termctl</code> to browse Kubernetes and AWS (EC2, VPC, load balancers, S3 and more) from that server; it uses the <code>kubectl</code> and <code>aws</code> commands already installed there. Both installs need Node.js and key-based SSH login. The command is added to <code>~/.local/bin</code> and that path is added to zsh and bash startup files on the server.</p><div class="clist" id="srvlist"></div></div>`);
   const ps = root.querySelector('#agprof');
   [['Agent', 'Agent (separate, default)'], ['Default', 'Default profile'], ...(itz.settings.profiles || []).map((p) => [p, p])].forEach(([v, t]) => ps.appendChild(new Option(t, v)));
   ps.value = itz.settings.agentProfile === undefined ? 'Agent' : (itz.settings.agentProfile || 'Default');
@@ -284,14 +284,23 @@ function browserProfiles() {
     }
   };
   drawAg();
+  // One refresh at a time (a slow server check must not let two refreshes append their rows into the same list);
+  // a request that arrives meanwhile runs again right after.
+  let srvBusy = false, srvAgain = false;
   const drawSrv = async () => {
+    if (srvBusy) { srvAgain = true; return; }
+    srvBusy = true;
+    try { do { srvAgain = false; await drawSrvOnce(); } while (srvAgain && root.isConnected); } finally { srvBusy = false; }
+  };
+  const drawSrvOnce = async () => {
     const l = root.querySelector('#srvlist'); if (!l.isConnected && l.dataset.done) return;
-    const list = await itz.invoke('rbrowser:list'); l.dataset.done = '1'; l.innerHTML = '';
-    if (!list.length) { l.appendChild(el('<div class="crow"><div><div class="mono">No terminal is logged in to a server right now. Log in with ssh and it will show up here.</div></div></div>')); return; }
+    const [list, kubeList] = await Promise.all([itz.invoke('rbrowser:list'), itz.invoke('termctl:servers').catch(() => [])]);
+    l.dataset.done = '1'; const rows = [];
+    if (!list.length) { l.replaceChildren(el('<div class="crow"><div><div class="mono">No terminal is logged in to a server right now. Log in with ssh and it will show up here.</div></div></div>')); return; }
     for (const a of list) {
       const note = a.installed ? (a.outdated ? 'installed · update available · ' : 'installed · ') + (a.bridge === 'up' ? 'connected to this Mac' : a.bridge === 'starting' ? 'connecting…' : 'not connected (retrying)') : 'not installed';
       const r = el(`<div class="crow"><div><b>${esc(a.host)}</b><div class="mono">${note} · ${a.tabs} terminal${a.tabs > 1 ? 's' : ''}</div></div><span><button class="btn ghost sm"></button></span></div>`);
-      const b = r.querySelector('button'); b.textContent = a.installed ? 'Remove' : 'Install';
+      const b = r.querySelector('button'); b.textContent = a.installed ? 'Remove browser' : 'Install browser';
       b.onclick = async () => {
         b.disabled = true; b.textContent = '…';
         const res = await itz.invoke(a.installed ? 'rbrowser:remove' : 'rbrowser:install', a.id);
@@ -299,8 +308,22 @@ function browserProfiles() {
         else if (!a.installed) itz.toast(res.claude === 'added' ? `Installed on ${a.host}. Restart Claude there to pick it up.` : res.claude === 'missing' ? `Copied to ${a.host}, but Claude Code was not found there.` : `Copied to ${a.host}, but adding it to Claude Code failed.`);
         drawSrv();
       };
-      l.appendChild(r);
+      rows.push(r);
     }
+    for (const a of kubeList) {
+      const r = el(`<div class="crow"><div><b>${esc(a.host)}</b><div class="mono">termctl · ${a.error ? esc(a.error) : a.installed ? (a.outdated ? 'update available' : 'installed') : 'not installed'} · ${a.tabs} SSH terminal${a.tabs > 1 ? 's' : ''}</div></div><span><button class="btn ghost sm"></button></span></div>`);
+      const b = r.querySelector('button'); b.textContent = a.installed ? (a.outdated ? 'Update termctl' : 'Remove termctl') : 'Install termctl';
+      b.disabled = !!a.error || (!a.installed && !a.node);
+      b.onclick = async () => {
+        b.disabled = true; b.textContent = '…';
+        const res = await itz.invoke(a.installed && !a.outdated ? 'termctl:remove' : 'termctl:install', a.id);
+        if (!res.ok) itz.toast(res.error || 'Failed');
+        else itz.toast(a.installed && !a.outdated ? `Removed termctl from ${a.host}` : `Installed termctl on ${a.host}`);
+        drawSrv();
+      };
+      rows.push(r);
+    }
+    l.replaceChildren(...rows);
   };
   drawSrv(); const srvTimer = setInterval(() => { if (!root.isConnected) clearInterval(srvTimer); else drawSrv(); }, 4000);
   root.querySelector('#agb').checked = itz.settings.agentBrowser !== false;

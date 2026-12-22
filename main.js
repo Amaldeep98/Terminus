@@ -36,6 +36,27 @@ EV="\${1:-done}"
 exit 0
 `;
 fs.writeFileSync(path.join(BIN, 'terminus-notify'), NOTIFY_SH, { mode: 0o755 });
+// `termctl` is available in every Terminus shell and uses that terminal's KUBECONFIG.
+const shq = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+// Runs with the app's own Node (Electron as node), so no separate Node.js install is needed on this Mac; falls back to `node`.
+const TERMCTL_SH = `#!/bin/sh\nAPP=${shq(process.execPath)}\nJS=${shq(path.join(__dirname, 'termctl.js'))}\nif [ -x "$APP" ] && [ -f "$JS" ]; then ELECTRON_RUN_AS_NODE=1 exec "$APP" "$JS" "$@"; fi\nif [ -f "$JS" ]; then exec /usr/bin/env node "$JS" "$@"; fi\necho "termctl: Terminus is not at its old location; open Terminus once to repair this command." >&2; exit 1\n`;
+fs.writeFileSync(path.join(BIN, 'termctl'), TERMCTL_SH, { mode: 0o755 });
+// Make `termctl` available from ordinary zsh/bash windows too. The installer is
+// app launch, so this is repeated safely on every launch and needs no per-laptop step.
+const LOCAL_BIN = path.join(HOME, '.local', 'bin');
+try {
+  fs.mkdirSync(LOCAL_BIN, { recursive: true, mode: 0o755 });
+  fs.writeFileSync(path.join(LOCAL_BIN, 'termctl'), TERMCTL_SH, { mode: 0o755 });
+  const pathBlock = '# Added by Terminus: make termctl available in regular shells\ncase ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac\n';
+  for (const file of ['.zshrc', '.bashrc']) {
+    const target = path.join(HOME, file);
+    if (file === '.bashrc' && !fs.existsSync(target)) continue; // do not create a bash startup file the user never had
+    const old = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
+    if (!old.includes('# Added by Terminus: make termctl available in regular shells')) {
+      fs.appendFileSync(target, `${old && !old.endsWith('\n') ? '\n' : ''}\n${pathBlock}`, { mode: 0o644 });
+    }
+  }
+} catch (e) { console.error('Could not install the termctl shell launcher:', e.message); }
 
 // ---------------------------------------------------------------- pty registry
 const ptys = new Map(); // id -> rec
@@ -57,6 +78,7 @@ require('./integrations')({ APP_ICON, ipcMain, BrowserWindow, dialog, BIN, HOME,
 
 const ssh = require('./ssh')({ ipcMain, ptys, send: (...a) => send(...a), getSettings: () => features.getSettings(), changed: () => { for (const id of wins.keys()) send(id, 'state:poke'); scheduleSave(); } }); // ssh details changed: the windows send their layout so it is saved with them
 const remotefs = require('./remotefs')({ ipcMain, ptys, ssh });
+require('./remotetermctl')({ ipcMain, ptys, ssh, remotefs });
 const remoteput = require('./remoteput')({ ipcMain, ptys, ssh, remotefs, vault, previews });
 require('./subagents')({ ptys, send: (...a) => send(...a) });
 require('./remotebrowser')({ ipcMain, BrowserWindow, dialog, APP_ICON, ptys, ssh, remotefs, DATA, getSettings: () => features.getSettings(), patchSettings: (p) => features.patchSettings(p), app });

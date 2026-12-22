@@ -207,6 +207,15 @@ Right-click a session in the list for rename, move, split, character and other o
 
 Inside any Terminus terminal, `terminus-browser help` lists the browser commands an agent can use.
 
+Type `termctl` in any terminal. It asks **Kubernetes** or **AWS** (`termctl k8s` or `termctl aws` go straight in). Keys: ↑↓ move, → open, ← back, Enter open, `a` actions, `d` details, `r` refresh, `R` back to the region list (AWS), `q` quit.
+
+- **Kubernetes** (needs `kubectl`): contexts → namespaces → resource kinds → resources. Pick a resource to describe it, view YAML, read or follow logs, exec into a pod's shell (it asks which container when there are several) or port-forward. Exec, logs and port-forward are offered only for the kinds they work on. Inside Terminus it uses that terminal's isolated kubeconfig; from another terminal it uses the normal `KUBECONFIG`.
+- **AWS** (needs the `aws` CLI): the accounts (profiles) set up on the machine → region (starts on the profile's default) → service. If an SSO login has expired it offers to run `aws sso login` (key `l`). Services: **EC2** (instances with details table, start, stop, reboot, connect through SSM Session Manager when the `session-manager-plugin` is installed; volumes; Elastic IPs), **VPC** (subnets, security groups with their rules, route tables with routes, internet and NAT gateways, network ACLs, endpoints, instances), **load balancers** (listeners and rules, target groups with healthy counts, each target's health), **S3** (buckets, folders, object details, presigned links), **RDS** (databases: start, stop, reboot; clusters), **ECS** (clusters, services with redeploy and desired count, tasks), **EKS** (clusters, node groups, add-ons, and add a cluster to your kubeconfig), **ECR** (repositories, images), **Lambda** (details, logs, invoke), **DynamoDB** (tables, first 25 items), **SQS** (queues with message counts), **SNS** (topics, subscriptions), **CloudFront** (distributions, invalidations, invalidate cache paths), **IAM** (users, roles with trust policy, groups, customer-managed policies; read-only), **CloudWatch Logs** (tail, follow) and **Route 53** (zones, records). Details open as a Field | Value table.
+- Changes are limited to start, stop, reboot, ECS redeploy/scale, Lambda invoke, CloudFront invalidation and adding an EKS cluster to your kubeconfig. Each shows the exact command first and runs only after you type `y`. There is no terminate or delete in termctl. Only profile names and non-secret settings from `~/.aws/config` are read; `~/.aws/credentials` is never opened.
+- While another command runs (exec, logs, port-forward, an SSM session), Ctrl-C belongs to that command; any key afterwards returns to the list.
+
+On launch, Terminus installs the command in `~/.local/bin` (it runs with the app's own Node, so no Node.js install is needed on this Mac) and adds that directory to `.zshrc` (and `.bashrc` if you have one). For SSH servers, open Settings → Browser profiles → Servers (SSH) and choose **Install termctl**; the server needs Node.js, the SSH session needs key-based login, and `kubectl` / `aws` must be installed there for their half.
+
 ## Security and privacy
 
 - Secrets are kept in memory only. Temporary files are created with owner-only permissions and removed on close, quit and next launch.
@@ -232,7 +241,18 @@ npm start          # run from source
 ./build.sh         # build ~/Applications/Terminus.app
 ```
 
-Every push to `main` is built by GitHub Actions and published as a release.
+Every push to `main` is built by GitHub Actions and published as a release, but only after it passes these checks:
+
+| Check | What it looks at | Stops the release on |
+|---|---|---|
+| Gitleaks | the code and its whole git history | any secret |
+| OSV-Scanner | `package-lock.json` | CVSS 7.0 or higher, or a known-malicious package |
+| Trivy | dependencies (including build tools), configuration files, secrets | HIGH or CRITICAL, or any secret |
+| ClamAV | the source, installed packages, the Electron runtime, then the built app itself | any malware |
+
+The scanners are pinned to a version and checked against a SHA-256 sum before they run. The job that can write releases is separate and starts only after the build.
+
+`package.json` overrides `node-gyp` to 13, because the version `@electron/rebuild` asks for depends on a `tar` release with high-severity advisories.
 
 ## Built with
 

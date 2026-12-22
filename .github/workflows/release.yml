@@ -8,18 +8,91 @@ on:
     paths-ignore: ['README.md', 'docs/**']
   workflow_dispatch:
 
+# Order: scan the source → build → scan the built app → publish. A job that fails stops everything after it,
+# so nothing is released. Blocking: any secret, any malware, any known-malicious package, any HIGH/CRITICAL
+# vulnerability or misconfiguration. Lower findings are listed in the log only.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  build:
+  scan:
     if: github.repository == 'Amaldeep98/Terminus'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Scanners are downloaded from their official releases and checked against these SHA-256 sums.
+      # To update one, change the version and copy the new sum from that release's checksums file.
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      OSV_VERSION: 2.8.0
+      OSV_SHA256: 8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494
+      TRIVY_VERSION: 0.77.0
+      TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0   # Gitleaks reads the whole history
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Get the scanners
+        run: |
+          cd "$RUNNER_TEMP"; mkdir bin
+          get() { curl -fsSL --retry 3 -o "$2" "$1"; echo "$3  $2" | sha256sum -c -; }
+          get "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" gitleaks.tgz "$GITLEAKS_SHA256"
+          get "https://github.com/google/osv-scanner/releases/download/v$OSV_VERSION/osv-scanner_linux_amd64" osv-scanner "$OSV_SHA256"
+          get "https://github.com/aquasecurity/trivy/releases/download/v$TRIVY_VERSION/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" trivy.tgz "$TRIVY_SHA256"
+          tar -xzf gitleaks.tgz -C bin gitleaks
+          tar -xzf trivy.tgz -C bin trivy
+          install -m 755 osv-scanner bin/osv-scanner
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Gitleaks (secrets in the code and its history)
+        run: gitleaks git --redact --verbose --no-banner .
+
+      - name: OSV-Scanner (known-vulnerable and malicious packages)
+        run: |
+          rc=0; osv-scanner scan source --lockfile package-lock.json --format json > "$RUNNER_TEMP/osv.json" || rc=$?
+          [ "$rc" -le 1 ] || { echo "::error::OSV-Scanner did not run (exit $rc)"; exit "$rc"; }
+          jq -r '.results[]?.packages[]? | . as $p | .groups[]? | "\($p.package.name)@\($p.package.version)  CVSS \(if (.max_severity // "") == "" then "unrated" else .max_severity end)  \(.ids | join(", "))"' "$RUNNER_TEMP/osv.json"
+          bad=$(jq '[.results[]?.packages[]?.groups[]? | select(((.max_severity // "") != "" and (.max_severity | tonumber) >= 7) or any(.ids[]; startswith("MAL-")))] | length' "$RUNNER_TEMP/osv.json")
+          [ "$bad" = 0 ] || { echo "::error::$bad serious or malicious package finding(s)"; exit 1; }
+
+      - name: Trivy (all findings, for the log)
+        run: trivy fs --scanners vuln,misconfig --include-dev-deps --no-progress .
+      - name: Trivy (stop on HIGH or CRITICAL, and on any secret)
+        run: |
+          trivy fs --scanners vuln,misconfig --include-dev-deps --severity HIGH,CRITICAL --exit-code 1 --no-progress .
+          trivy fs --scanners secret --exit-code 1 --no-progress .
+
+      # Malware: the source, every installed package and the macOS Electron runtime. Install scripts are not run here.
+      - name: Fetch packages and the Electron runtime
+        env:
+          npm_config_platform: darwin
+          npm_config_arch: arm64
+        run: |
+          npm ci --ignore-scripts
+          node node_modules/electron/install.js
+      - name: Install ClamAV with current signatures
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam --quiet
+      - name: ClamAV (malware)
+        run: clamscan --recursive --infected --max-filesize=1000M --max-scansize=2000M --exclude-dir='/\.git$' .
+
+  build:
+    needs: scan
     runs-on: macos-latest   # Apple silicon
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -33,9 +106,10 @@ jobs:
       - name: Fetch the Electron runtime (official release, checksum-verified by the electron package)
         run: node node_modules/electron/install.js
       - name: Version = major.minor from package.json + the run number
+        id: version
         run: |
           BASE=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
-          echo "VERSION=$BASE.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          echo "version=$BASE.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
           npm pkg set version="$BASE.$GITHUB_RUN_NUMBER"
       - name: Build Terminus.app
         run: |
@@ -47,10 +121,42 @@ jobs:
           cd dist
           ditto -c -k --keepParent Terminus.app Terminus-arm64.zip
           shasum -a 256 Terminus-arm64.zip > Terminus-arm64.zip.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app
+          path: |
+            dist/Terminus-arm64.zip
+            dist/Terminus-arm64.zip.sha256
+          if-no-files-found: error
+          retention-days: 3
+
+  # Scans the exact file that will be offered to installed copies, then releases it.
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app
+          path: dist
+      - name: Install ClamAV with current signatures
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam --quiet
+      - name: ClamAV (the built app)
+        run: |
+          (cd dist && sha256sum -c Terminus-arm64.zip.sha256)
+          mkdir unpacked && unzip -q dist/Terminus-arm64.zip -d unpacked
+          clamscan --recursive --infected --max-filesize=1000M --max-scansize=2000M unpacked dist
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           gh release create "v$VERSION" dist/Terminus-arm64.zip dist/Terminus-arm64.zip.sha256 \
-            --target "$GITHUB_SHA" --title "Terminus $VERSION" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Terminus $VERSION" \
             --notes "Automatic build of commit $GITHUB_SHA. Installed copies offer this update from Settings > Updates."

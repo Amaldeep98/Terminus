@@ -18,5 +18,8 @@
   "devDependencies": {
     "@electron/rebuild": "^4.2.1",
     "electron": "^45.7.0"
+  },
+  "overrides": {
+    "node-gyp": "^13.2.0"
   }
 }
