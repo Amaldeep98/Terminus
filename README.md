@@ -241,16 +241,17 @@ npm start          # run from source
 ./build.sh         # build ~/Applications/Terminus.app
 ```
 
-Every push to `main` is built by GitHub Actions and published as a release, but only after it passes these checks:
+Every push to `main` is built by GitHub Actions and published as a release, but only after it passes these checks. Each is its own job, and **any finding of any severity fails the run**:
 
-| Check | What it looks at | Stops the release on |
-|---|---|---|
-| Gitleaks | the code and its whole git history | any secret |
-| OSV-Scanner | `package-lock.json` | CVSS 7.0 or higher, or a known-malicious package |
-| Trivy | dependencies (including build tools), configuration files, secrets | HIGH or CRITICAL, or any secret |
-| ClamAV | the source, installed packages, the Electron runtime, then the built app itself | any malware |
+| Job | What it looks at |
+|---|---|
+| Gitleaks | secrets in the code and its whole git history |
+| OSV-Scanner | known-vulnerable and malicious packages in `package-lock.json` |
+| Trivy | vulnerabilities (including build tools), configuration files, secrets |
+| Malware scan (source and packages) | ClamAV over the source, installed packages and the Electron runtime |
+| Malware scan (built app) | ClamAV over the exact file that will be released |
 
-The scanners are pinned to a version and checked against a SHA-256 sum before they run. The job that can write releases is separate and starts only after the build.
+The scanners are pinned to a version and checked against a SHA-256 sum before they run. Only the final publish job can write releases.
 
 `package.json` overrides `node-gyp` to 13, because the version `@electron/rebuild` asks for depends on a `tar` release with high-severity advisories.
 
